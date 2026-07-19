@@ -69,6 +69,11 @@ const userSchema = new mongoose.Schema(
       default: "",
     },
 
+    profilePicturePublicId: {
+     type: String,
+     default: "",
+    },
+
     // -------------------------
     // User Addresses
     // Embedded Address Schema

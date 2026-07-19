@@ -1,4 +1,5 @@
 import User from "../models/user.model.js";
+import { Readable } from "stream";
 import cloudinary from "../config/cloudinary.js";
 
 
@@ -161,10 +162,46 @@ export const updateSingleField = async (req, res) => {
 // Upload image to Cloudinary
 // Save Cloudinary URL in MongoDB
 // ======================================================
+// export const uploadProfileImage = async (req, res) => {
+//   try {
+
+//     // Check image exists
+//     if (!req.file) {
+//       return res.status(400).json({
+//         success: false,
+//         message: "Please upload an image.",
+//       });
+//     }
+
+//     // Upload image to Cloudinary
+//     const result = await cloudinary.uploader.upload(
+//       `data:${req.file.mimetype};base64,${req.file.buffer.toString("base64")}`,
+//       {
+//         folder: "Users/Images/Profile",
+//       }
+//     );
+
+//     // Save image URL in database
+//     await User.findByIdAndUpdate(req.user.id, {
+//       profilePicture: result.secure_url,
+//     });
+
+//     res.status(200).json({
+//       success: true,
+//       message: "Profile image uploaded successfully.",
+//       imageUrl: result.secure_url,
+//     });
+
+//   } catch (error) {
+//     res.status(500).json({
+//       success: false,
+//       message: error.message,
+//     });
+//   }
+// };
+
 export const uploadProfileImage = async (req, res) => {
   try {
-
-    // Check image exists
     if (!req.file) {
       return res.status(400).json({
         success: false,
@@ -172,33 +209,56 @@ export const uploadProfileImage = async (req, res) => {
       });
     }
 
-    // Upload image to Cloudinary
-    const result = await cloudinary.uploader.upload(
-      `data:${req.file.mimetype};base64,${req.file.buffer.toString("base64")}`,
-      {
-        folder: "Users/Images/Profile",
-      }
-    );
+    const user = await User.findById(req.user.id);
 
-    // Save image URL in database
-    await User.findByIdAndUpdate(req.user.id, {
-      profilePicture: result.secure_url,
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "User not found.",
+      });
+    }
+
+    // Delete previous Cloudinary image
+    if (user.profilePicturePublicId) {
+      await cloudinary.uploader.destroy(user.profilePicturePublicId);
+    }
+
+    // Upload new image
+    const result = await new Promise((resolve, reject) => {
+      const stream = cloudinary.uploader.upload_stream(
+        {
+          folder: "Users/Images/Profile",
+          resource_type: "image",
+        },
+        (error, result) => {
+          if (error) return reject(error);
+          resolve(result);
+        }
+      );
+
+      Readable.from(req.file.buffer).pipe(stream);
     });
 
-    res.status(200).json({
+    user.profilePicture = result.secure_url;
+    user.profilePicturePublicId = result.public_id;
+
+    await user.save();
+
+    return res.status(200).json({
       success: true,
       message: "Profile image uploaded successfully.",
       imageUrl: result.secure_url,
     });
 
   } catch (error) {
-    res.status(500).json({
+    console.error(error);
+
+    return res.status(500).json({
       success: false,
       message: error.message,
     });
   }
 };
-
 
 
 // ======================================================

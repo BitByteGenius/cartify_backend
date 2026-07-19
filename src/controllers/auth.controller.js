@@ -47,6 +47,8 @@ export const registerUser = async (req, res) => {
       });
     }
 
+    
+
     const user = await User.create({
       firstName,
       lastName,
@@ -69,8 +71,11 @@ export const registerUser = async (req, res) => {
 
     await user.save();
 
+    // const verificationUrl =
+    //   `${process.env.FRONTEND_URL}/verify-email?token=${rawToken}`;
+
     const verificationUrl =
-      `${process.env.FRONTEND_URL}/verify-email?token=${rawToken}`;
+  `${process.env.BASE_URL}/api/auth/verify-email?token=${rawToken}`;
 
     await sendEmail({
       to: user.email,
@@ -369,8 +374,10 @@ export const resendVerificationEmail =
 
       await user.save();
 
+      // const verificationUrl =
+      //   `${process.env.FRONTEND_URL}/verify-email?token=${rawToken}`;
       const verificationUrl =
-        `${process.env.FRONTEND_URL}/verify-email?token=${rawToken}`;
+      `${process.env.BASE_URL}/api/auth/verify-email?token=${rawToken}`;
 
       await sendEmail({
         to: user.email,

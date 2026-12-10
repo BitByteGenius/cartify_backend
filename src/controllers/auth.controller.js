@@ -1,573 +1,273 @@
 import User from "../models/user.model.js";
+import env from "../config/env.js";
+import { HTTP_STATUS } from "../constants/httpStatus.js";
+import ApiError from "../utils/apiError.js";
+import asyncHandler from "../utils/asyncHandler.js";
+import { sendSuccess } from "../utils/apiResponse.js";
 import generateToken from "../utils/generateToken.js";
 import {
   generateRandomToken,
   hashToken,
 } from "../utils/generateRandomToken.js";
-
 import { sendEmail } from "../services/email.service.js";
 
-// REGISTER USER
-export const registerUser = async (req, res) => {
+const buildVerificationLink = (rawToken) =>
+  `${env.baseUrl}/api/auth/verify-email?token=${rawToken}`;
+
+const sendVerificationEmailToUser = async (user, rawToken) => {
+  const verificationUrl = buildVerificationLink(rawToken);
+  await sendEmail({
+    to: user.email,
+    subject: "Verify your Cartify account",
+    html: `
+      <h2>Welcome to Cartify</h2>
+      <p>Hello ${user.firstName},</p>
+      <p>Please verify your email address by clicking the link below.</p>
+      <a href="${verificationUrl}">Verify Email</a>
+      <p>This link expires in 10 minutes.</p>
+    `,
+  });
+};
+
+// POST /api/auth/register
+export const registerUser = asyncHandler(async (req, res) => {
+  const { firstName, lastName, username, email, password, phoneNumber } =
+    req.body;
+
+  const existingUser = await User.findOne({
+    $or: [
+      { email: email.toLowerCase().trim() },
+      { username: username.toLowerCase().trim() },
+    ],
+  });
+
+  if (existingUser) {
+    throw new ApiError(
+      HTTP_STATUS.CONFLICT,
+      "Email or username already exists"
+    );
+  }
+
+  const { rawToken, hashedToken } = generateRandomToken();
+
+  const user = await User.create({
+    firstName: firstName.trim(),
+    lastName: lastName.trim(),
+    username: username.trim(),
+    email: email.trim(),
+    password,
+    phoneNumber: phoneNumber ? String(phoneNumber).trim() : "",
+    emailVerificationToken: hashedToken,
+    emailVerificationExpires: Date.now() + 10 * 60 * 1000,
+  });
+
+  let emailSent = true;
   try {
-    const {
-      firstName,
-      lastName,
-      username,
-      email,
-      password,
-      phoneNumber,
-    } = req.body;
+    await sendVerificationEmailToUser(user, rawToken);
+  } catch (err) {
+    emailSent = false;
+    console.warn("Verification email delivery failed:", err.message);
+  }
 
-    if (
-      !firstName ||
-      !lastName ||
-      !username ||
-      !email ||
-      !password
-    ) {
-      return res.status(400).json({
-        success: false,
-        message: "All required fields must be provided",
-      });
-    }
+  const token = generateToken(user._id);
 
-    const existingUser = await User.findOne({
-      $or: [
-        { email: email.toLowerCase() },
-        { username: username.toLowerCase() },
-      ],
-    });
+  return sendSuccess(res, {
+    statusCode: HTTP_STATUS.CREATED,
+    message: emailSent
+      ? "Registration successful. Verification email sent."
+      : "Registration successful, but verification email could not be sent right now.",
+    data: {
+      token,
+      emailSent,
+      user: user.toSafeJSON(),
+    },
+  });
+});
 
-    if (existingUser) {
-      return res.status(409).json({
-        success: false,
-        message:
-          "Email or username already exists",
-      });
-    }
+// POST /api/auth/login
+export const loginUser = asyncHandler(async (req, res) => {
+  const { email, password } = req.body;
 
-    
+  const user = await User.findOne({
+    email: email.toLowerCase().trim(),
+  }).select("+password");
 
-    const user = await User.create({
-      firstName,
-      lastName,
-      username,
-      email,
-      password,
-      phoneNumber,
-    });
+  if (!user) {
+    throw new ApiError(HTTP_STATUS.UNAUTHORIZED, "Invalid email or password");
+  }
 
-    const {
-      rawToken,
-      hashedToken,
-    } = generateRandomToken();
+  if (!user.isActive) {
+    throw new ApiError(
+      HTTP_STATUS.FORBIDDEN,
+      "Your account has been deactivated"
+    );
+  }
 
-    user.emailVerificationToken =
-      hashedToken;
+  if (!user.isEmailVerified) {
+    throw new ApiError(
+      HTTP_STATUS.FORBIDDEN,
+      "Please verify your email before logging in.",
+      "EMAIL_NOT_VERIFIED"
+    );
+  }
 
-    user.emailVerificationExpires =
-      Date.now() + 10 * 60 * 1000;
+  const isPasswordCorrect = await user.comparePassword(password);
+  if (!isPasswordCorrect) {
+    throw new ApiError(HTTP_STATUS.UNAUTHORIZED, "Invalid email or password");
+  }
 
+  const token = generateToken(user._id);
+
+  return sendSuccess(res, {
+    statusCode: HTTP_STATUS.OK,
+    message: "Login successful",
+    data: {
+      token,
+      user: user.toSafeJSON(),
+    },
+  });
+});
+
+// GET /api/auth/verify-email?token=...
+export const verifyEmail = asyncHandler(async (req, res) => {
+  const token = req.query?.token;
+
+  if (!token || typeof token !== "string") {
+    throw new ApiError(
+      HTTP_STATUS.BAD_REQUEST,
+      "Verification token is required"
+    );
+  }
+
+  const hashedToken = hashToken(token);
+
+  const user = await User.findOne({
+    emailVerificationToken: hashedToken,
+    emailVerificationExpires: { $gt: Date.now() },
+  }).select("+emailVerificationToken +emailVerificationExpires");
+
+  if (!user) {
+    throw new ApiError(
+      HTTP_STATUS.BAD_REQUEST,
+      "Invalid or expired verification token"
+    );
+  }
+
+  user.isEmailVerified = true;
+  user.emailVerificationToken = undefined;
+  user.emailVerificationExpires = undefined;
+  await user.save();
+
+  if (req.accepts("html") && !req.accepts("json")) {
+    return res
+      .status(HTTP_STATUS.OK)
+      .send("<h2>Email verified successfully. You can now log in to Cartify.</h2>");
+  }
+
+  return sendSuccess(res, {
+    statusCode: HTTP_STATUS.OK,
+    message: "Email verified successfully",
+  });
+});
+
+// POST /api/auth/resend-verification
+export const resendVerificationEmail = asyncHandler(async (req, res) => {
+  const { email } = req.body;
+
+  const user = await User.findOne({
+    email: email.toLowerCase().trim(),
+  });
+
+  if (!user) {
+    throw new ApiError(HTTP_STATUS.NOT_FOUND, "User not found");
+  }
+
+  if (user.isEmailVerified) {
+    throw new ApiError(HTTP_STATUS.BAD_REQUEST, "Email is already verified");
+  }
+
+  const { rawToken, hashedToken } = generateRandomToken();
+  user.emailVerificationToken = hashedToken;
+  user.emailVerificationExpires = Date.now() + 10 * 60 * 1000;
+  await user.save();
+
+  await sendVerificationEmailToUser(user, rawToken);
+
+  return sendSuccess(res, {
+    statusCode: HTTP_STATUS.OK,
+    message: "Verification email sent",
+  });
+});
+
+// GET /api/auth/verification-status
+export const verificationStatus = asyncHandler(async (req, res) => {
+  return sendSuccess(res, {
+    statusCode: HTTP_STATUS.OK,
+    message: "Verification status fetched",
+    verified: Boolean(req.user.isEmailVerified),
+  });
+});
+
+// POST /api/auth/forgot-password
+export const forgotPassword = asyncHandler(async (req, res) => {
+  const { email } = req.body;
+
+  const user = await User.findOne({
+    email: email.toLowerCase().trim(),
+  });
+
+  if (user) {
+    const { rawToken, hashedToken } = generateRandomToken();
+    user.passwordResetToken = hashedToken;
+    user.passwordResetExpires = Date.now() + 10 * 60 * 1000;
     await user.save();
 
-    // const verificationUrl =
-    //   `${process.env.FRONTEND_URL}/verify-email?token=${rawToken}`;
-
-    const verificationUrl =
-  `${process.env.BASE_URL}/api/auth/verify-email?token=${rawToken}`;
+    const resetUrl = `${env.frontendUrl}/reset-password?token=${rawToken}`;
 
     await sendEmail({
       to: user.email,
-
-      subject:
-        "Verify your Cartify account",
-
+      subject: "Reset your Cartify password",
       html: `
-        <h2>Welcome to Cartify</h2>
-
-        <p>Hello ${user.firstName},</p>
-
-        <p>
-          Please verify your email address
-          by clicking the link below.
-        </p>
-
-        <a href="${verificationUrl}">
-          Verify Email
-        </a>
-
-        <p>
-          This link expires in 10 minutes.
-        </p>
+        <h2>Password Reset</h2>
+        <p>Click below to reset your password.</p>
+        <a href="${resetUrl}">Reset Password</a>
+        <p>This link expires in 10 minutes.</p>
       `,
     });
+  }
 
-    // return res.status(201).json({
-    //   success: true,
-
-    //   message:
-    //     "Registration successful. Verification email sent.",
-
-    //   user: {
-    //     id: user._id,
-    //     firstName: user.firstName,
-    //     lastName: user.lastName,
-    //     username: user.username,
-    //     email: user.email,
-    //   },
-    // });
-    const token = generateToken(user._id);
-
-return res.status(201).json({
-    success: true,
-    message: "Registration successful. Verification email sent.",
-
-    data: {
-        token,
-
-        user: {
-            id: user._id,
-            firstName: user.firstName,
-            lastName: user.lastName,
-            username: user.username,
-            email: user.email,
-            phoneNumber: user.phoneNumber,
-            profilePicture: user.profilePicture,
-            addresses: user.addresses,
-            role: user.role,
-            isEmailVerified: user.isEmailVerified,
-        }
-    }
+  return sendSuccess(res, {
+    statusCode: HTTP_STATUS.OK,
+    message: "If an account exists, a reset email has been sent",
+  });
 });
 
+// PATCH /api/auth/reset-password/:token  (and POST /api/auth/reset-password)
+export const resetPassword = asyncHandler(async (req, res) => {
+  const token = req.params?.token || req.body?.token;
+  const { password } = req.body;
 
+  const hashedToken = hashToken(token);
 
-  } catch (error) {
-    console.error(error);
+  const user = await User.findOne({
+    passwordResetToken: hashedToken,
+    passwordResetExpires: { $gt: Date.now() },
+  }).select("+passwordResetToken +passwordResetExpires");
 
-    return res.status(500).json({
-      success: false,
-      message: "Registration failed",
-      error: error.message,
-    });
-  }
-};
-
-
-// LOGIN USER
-export const loginUser = async (req, res) => {
-  try {
-    const { email, password } = req.body;
-
-    // Validate request
-    if (!email || !password) {
-      return res.status(400).json({
-        success: false,
-        message: "Email and password are required",
-      });
-    }
-
-    // Find user (password is hidden by default)
-    const user = await User.findOne({
-      email: email.toLowerCase().trim(),
-    }).select("+password");
-
-    // Check if user exists
-    if (!user) {
-      return res.status(401).json({
-        success: false,
-        message: "Invalid email or password",
-      });
-    }
-
-    // Check if account is active
-    if (!user.isActive) {
-      return res.status(403).json({
-        success: false,
-        message: "Your account has been deactivated",
-      });
-    }
-
-    // Check if email is verified
-    if (!user.isEmailVerified) {
-      return res.status(403).json({
-        success: false,
-        code: "EMAIL_NOT_VERIFIED",
-        message: "Please verify your email before logging in.",
-      });
-    }
-
-    // Verify password
-    const isPasswordCorrect = await user.comparePassword(password);
-
-    if (!isPasswordCorrect) {
-      return res.status(401).json({
-        success: false,
-        message: "Invalid email or password",
-      });
-    }
-
-    // Generate JWT
-    const token = generateToken(user._id);
-
-    // Return success response
-    return res.status(200).json({
-      success: true,
-      message: "Login successful",
-      data: {
-        token,
-        user: {
-          id: user._id,
-          firstName: user.firstName,
-          lastName: user.lastName,
-          username: user.username,
-          email: user.email,
-          phoneNumber: user.phoneNumber,
-          profilePicture: user.profilePicture,
-          addresses: user.addresses,
-          role: user.role,
-          isEmailVerified: user.isEmailVerified,
-        },
-      },
-    });
-  } catch (error) {
-    console.error("Login Error:", error);
-
-    return res.status(500).json({
-      success: false,
-      message: "Internal server error",
-      error: error.message,
-    });
-  }
-};
-
-
-// Get Current User Profile
-
-export const getProfile = async (req, res) => {
-  try {
-    const user = req.user;
-
-   return res.status(200).json({
-    success: true,
-
-    data: {
-        id: user._id,
-        firstName: user.firstName,
-        lastName: user.lastName,
-        username: user.username,
-        email: user.email,
-        phoneNumber: user.phoneNumber,
-        profilePicture: user.profilePicture,
-        addresses: user.addresses,
-        role: user.role,
-    }
-});
-
-  } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: "Server error",
-    });
-  }
-};
-
-//Verify Email API
-
-export const verifyEmail = async (
-  req,
-  res
-) => {
-  try {
-    const { token } = req.query;
-
-    if (!token) {
-      return res.status(400).json({
-        success: false,
-        message:
-          "Verification token is required",
-      });
-    }
-
-    const hashedToken =
-      hashToken(token);
-
-    const user = await User.findOne({
-      emailVerificationToken:
-        hashedToken,
-
-      emailVerificationExpires: {
-        $gt: Date.now(),
-      },
-    }).select(
-      "+emailVerificationToken +emailVerificationExpires"
+  if (!user) {
+    throw new ApiError(
+      HTTP_STATUS.BAD_REQUEST,
+      "Invalid or expired reset token"
     );
-
-    if (!user) {
-      return res.status(400).json({
-        success: false,
-        message:
-          "Invalid or expired verification token",
-      });
-    }
-
-    user.isEmailVerified = true;
-
-    user.emailVerificationToken =
-      undefined;
-
-    user.emailVerificationExpires =
-      undefined;
-
-    await user.save();
-
-    return res.status(200).json({
-      success: true,
-      message:
-        "Email verified successfully",
-    });
-  } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message:
-        "Email verification failed",
-    });
   }
-};
 
-// Resend Verification Email
-export const resendVerificationEmail =
-  async (req, res) => {
-    try {
-      const { email } = req.body;
+  user.password = password;
+  user.passwordResetToken = undefined;
+  user.passwordResetExpires = undefined;
+  await user.save();
 
-      const user = await User.findOne({
-        email: email.toLowerCase(),
-      });
-
-      if (!user) {
-        return res.status(404).json({
-          success: false,
-          message: "User not found",
-        });
-      }
-
-      if (user.isEmailVerified) {
-        return res.status(400).json({
-          success: false,
-          message:
-            "Email is already verified",
-        });
-      }
-
-      const {
-        rawToken,
-        hashedToken,
-      } = generateRandomToken();
-
-      user.emailVerificationToken =
-        hashedToken;
-
-      user.emailVerificationExpires =
-        Date.now() + 10 * 60 * 1000;
-
-      await user.save();
-
-      // const verificationUrl =
-      //   `${process.env.FRONTEND_URL}/verify-email?token=${rawToken}`;
-      const verificationUrl =
-      `${process.env.BASE_URL}/api/auth/verify-email?token=${rawToken}`;
-
-      await sendEmail({
-        to: user.email,
-
-        subject:
-          "Verify your Cartify account",
-
-        html: `
-          <h2>Email Verification</h2>
-
-          <p>
-            Click below to verify your email.
-          </p>
-
-          <a href="${verificationUrl}">
-            Verify Email
-          </a>
-        `,
-      });
-
-      return res.status(200).json({
-        success: true,
-        message:
-          "Verification email sent",
-      });
-    } catch (error) {
-      return res.status(500).json({
-        success: false,
-        message:
-          "Unable to resend verification email",
-      });
-    }
-  };
-
-  //Forgot Password
-
-  export const forgotPassword =
-  async (req, res) => {
-    try {
-      const { email } = req.body;
-
-      const user = await User.findOne({
-        email: email.toLowerCase(),
-      });
-
-      // Avoid revealing whether an account exists
-      if (!user) {
-        return res.status(200).json({
-          success: true,
-          message:
-            "If an account exists, a reset email has been sent",
-        });
-      }
-
-      const {
-        rawToken,
-        hashedToken,
-      } = generateRandomToken();
-
-      user.passwordResetToken =
-        hashedToken;
-
-      user.passwordResetExpires =
-        Date.now() + 10 * 60 * 1000;
-
-      await user.save();
-
-      const resetUrl =
-        `${process.env.FRONTEND_URL}/reset-password?token=${rawToken}`;
-
-      await sendEmail({
-        to: user.email,
-
-        subject:
-          "Reset your Cartify password",
-
-        html: `
-          <h2>Password Reset</h2>
-
-          <p>
-            Click below to reset your password.
-          </p>
-
-          <a href="${resetUrl}">
-            Reset Password
-          </a>
-
-          <p>
-            This link expires in 10 minutes.
-          </p>
-        `,
-      });
-
-      return res.status(200).json({
-        success: true,
-        message:
-          "If an account exists, a reset email has been sent",
-      });
-    } catch (error) {
-      return res.status(500).json({
-        success: false,
-        message:
-          "Unable to process password reset",
-      });
-    }
-  };
-
-  // Reset Password
-  export const resetPassword =
-  async (req, res) => {
-    try {
-      const { token } = req.params;
-
-      const { password } = req.body;
-
-      if (!password || password.length < 6) {
-        return res.status(400).json({
-          success: false,
-          message:
-            "Password must be at least 6 characters",
-        });
-      }
-
-      const hashedToken =
-        hashToken(token);
-
-      const user = await User.findOne({
-        passwordResetToken:
-          hashedToken,
-
-        passwordResetExpires: {
-          $gt: Date.now(),
-        },
-      }).select(
-        "+passwordResetToken +passwordResetExpires"
-      );
-
-      if (!user) {
-        return res.status(400).json({
-          success: false,
-          message:
-            "Invalid or expired reset token",
-        });
-      }
-
-      user.password = password;
-
-      user.passwordResetToken =
-        undefined;
-
-      user.passwordResetExpires =
-        undefined;
-
-      await user.save();
-
-      return res.status(200).json({
-        success: true,
-        message:
-          "Password reset successfully",
-      });
-    } catch (error) {
-      return res.status(500).json({
-        success: false,
-        message:
-          "Password reset failed",
-      });
-    }
-  };
-
-//Verification Status
-
-export const verificationStatus = async (req, res) => {
-    try {
-        const user = await User.findById(req.user.id);
-
-        if (!user) {
-            return res.status(404).json({
-                success: false,
-                message: "User not found"
-            });
-        }
-
-        res.status(200).json({
-            success: true,
-            verified: user.isEmailVerified
-        });
-    } catch (error) {
-        res.status(500).json({
-            success: false,
-            message: error.message
-        });
-    }
-};
+  return sendSuccess(res, {
+    statusCode: HTTP_STATUS.OK,
+    message: "Password reset successfully",
+  });
+});

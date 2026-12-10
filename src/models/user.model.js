@@ -170,6 +170,21 @@ userSchema.methods.comparePassword = async function (enteredPassword) {
   return bcrypt.compare(enteredPassword, this.password);
 };
 
+userSchema.methods.toSafeJSON = function () {
+  return {
+    id: this._id,
+    firstName: this.firstName,
+    lastName: this.lastName,
+    username: this.username,
+    email: this.email,
+    phoneNumber: this.phoneNumber,
+    profilePicture: this.profilePicture,
+    addresses: this.addresses,
+    role: this.role,
+    isEmailVerified: this.isEmailVerified,
+  };
+};
+
 // ======================================================
 // EXPORT USER MODEL
 // ======================================================

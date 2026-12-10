@@ -1,19 +1,30 @@
 import nodemailer from "nodemailer";
+import env, { isEmailConfigured } from "../config/env.js";
 
-console.log("EMAIL_USER:", process.env.EMAIL_USER);
-console.log("EMAIL_PASSWORD:", process.env.EMAIL_PASSWORD);
+let transporter = null;
 
-const transporter = nodemailer.createTransport({
-  service: "gmail",
-  auth: {
-    user: process.env.EMAIL_USER,
-    pass: process.env.EMAIL_PASSWORD,
-  },
-});
+const getTransporter = () => {
+  if (!isEmailConfigured()) {
+    throw new Error("Email service credentials are not configured.");
+  }
+
+  if (!transporter) {
+    transporter = nodemailer.createTransport({
+      service: "gmail",
+      auth: {
+        user: env.emailUser,
+        pass: env.emailPassword,
+      },
+    });
+  }
+
+  return transporter;
+};
 
 export const sendEmail = async ({ to, subject, html }) => {
-  await transporter.sendMail({
-    from: `"Cartify" <${process.env.EMAIL_USER}>`,
+  const mailer = getTransporter();
+  await mailer.sendMail({
+    from: `"Cartify" <${env.emailUser}>`,
     to,
     subject,
     html,

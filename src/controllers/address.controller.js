@@ -1,217 +1,139 @@
 import User from "../models/user.model.js";
-import mongoose from "mongoose";
+import { HTTP_STATUS } from "../constants/httpStatus.js";
+import ApiError from "../utils/apiError.js";
+import asyncHandler from "../utils/asyncHandler.js";
+import { sendSuccess } from "../utils/apiResponse.js";
+import { UPDATABLE_ADDRESS_FIELDS } from "../validations/address.validation.js";
 
-// ======================================================
-// GET ALL ADDRESSES
-// Returns all addresses of the logged-in user.
-// ======================================================
-export const getAddresses = async (req, res) => {
-  try {
-    const user = await User.findById(req.user.id).select("addresses");
-
-    if (!user) {
-      return res.status(404).json({
-        success: false,
-        message: "User not found.",
-      });
-    }
-
-    res.status(200).json({
-      success: true,
-      data: user.addresses,
-    });
-
-  } catch (error) {
-    res.status(500).json({
-      success: false,
-      message: error.message,
-    });
+const findUserOrFail = async (userId, selectFields = undefined) => {
+  const query = User.findById(userId);
+  if (selectFields) query.select(selectFields);
+  const user = await query;
+  if (!user) {
+    throw new ApiError(HTTP_STATUS.NOT_FOUND, "User not found.");
   }
+  return user;
 };
 
-// ======================================================
-// ADD NEW ADDRESS
-// Adds a new address to the user's address list.
-// ======================================================
-export const addAddress = async (req, res) => {
-  try {
-
-    const user = await User.findById(req.user.id);
-
-    if (!user) {
-      return res.status(404).json({
-        success: false,
-        message: "User not found.",
-      });
-    }
-
-    // If this is the first address, make it default.
-    const isFirstAddress = user.addresses.length === 0;
-
-    const address = {
-      name: req.body.name,
-      phoneNumber: req.body.phoneNumber,
-      street: req.body.street,
-      city: req.body.city,
-      state: req.body.state,
-      country: req.body.country,
-      postalCode: req.body.postalCode,
-      selectedAddress:
-        req.body.selectedAddress ?? isFirstAddress,
-    };
-
-    // If new address is default, remove default from others.
-    if (address.selectedAddress) {
-      user.addresses.forEach((item) => {
-        item.selectedAddress = false;
-      });
-    }
-
-    user.addresses.push(address);
-
-    await user.save();
-
-    res.status(201).json({
-      success: true,
-      message: "Address added successfully.",
-      data: user.addresses,
-    });
-
-  } catch (error) {
-    res.status(500).json({
-      success: false,
-      message: error.message,
-    });
-  }
+const clearSelectedFlag = (addresses) => {
+  addresses.forEach((item) => {
+    item.selectedAddress = false;
+  });
 };
 
-// ======================================================
-// UPDATE ADDRESS
-// Updates an existing address.
-// ======================================================
-export const updateAddress = async (req, res) => {
-  try {
+// GET /api/users/address
+export const getAddresses = asyncHandler(async (req, res) => {
+  const user = await findUserOrFail(req.user.id, "addresses");
+  return sendSuccess(res, {
+    statusCode: HTTP_STATUS.OK,
+    message: "Addresses fetched successfully.",
+    data: user.addresses,
+  });
+});
 
-    const user = await User.findById(req.user.id);
+// POST /api/users/address
+export const addAddress = asyncHandler(async (req, res) => {
+  const user = await findUserOrFail(req.user.id);
 
-    if (!user) {
-      return res.status(404).json({
-        success: false,
-        message: "User not found.",
-      });
-    }
+  const isFirstAddress = user.addresses.length === 0;
+  const shouldSelect = Boolean(req.body.selectedAddress ?? isFirstAddress);
 
-    const address = user.addresses.id(req.params.id);
-
-    if (!address) {
-      return res.status(404).json({
-        success: false,
-        message: "Address not found.",
-      });
-    }
-
-    Object.keys(req.body).forEach((key) => {
-      address[key] = req.body[key];
-    });
-
-    await user.save();
-
-    res.status(200).json({
-      success: true,
-      message: "Address updated successfully.",
-      data: address,
-    });
-
-  } catch (error) {
-    res.status(500).json({
-      success: false,
-      message: error.message,
-    });
+  if (shouldSelect) {
+    clearSelectedFlag(user.addresses);
   }
-};
 
-// ======================================================
-// DELETE ADDRESS
-// Removes an address from the user's account.
-// ======================================================
-export const deleteAddress = async (req, res) => {
-  try {
+  user.addresses.push({
+    name: req.body.name.trim(),
+    phoneNumber: req.body.phoneNumber.trim(),
+    street: req.body.street.trim(),
+    city: req.body.city.trim(),
+    state: req.body.state.trim(),
+    country: req.body.country.trim(),
+    postalCode: req.body.postalCode.trim(),
+    selectedAddress: shouldSelect,
+  });
 
-    const user = await User.findById(req.user.id);
+  await user.save();
 
-    if (!user) {
-      return res.status(404).json({
-        success: false,
-        message: "User not found.",
-      });
-    }
+  return sendSuccess(res, {
+    statusCode: HTTP_STATUS.CREATED,
+    message: "Address added successfully.",
+    data: user.addresses,
+  });
+});
 
-    user.addresses.pull({
-      _id: new mongoose.Types.ObjectId(req.params.id),
-    });
+// PUT /api/users/address/:id
+export const updateAddress = asyncHandler(async (req, res) => {
+  const user = await findUserOrFail(req.user.id);
+  const address = user.addresses.id(req.params.id);
 
-    await user.save();
-
-    res.status(200).json({
-      success: true,
-      message: "Address deleted successfully.",
-      data: user.addresses,
-    });
-
-  } catch (error) {
-    res.status(500).json({
-      success: false,
-      message: error.message,
-    });
+  if (!address) {
+    throw new ApiError(HTTP_STATUS.NOT_FOUND, "Address not found.");
   }
-};
 
-// ======================================================
-// SELECT DEFAULT ADDRESS
-// Marks one address as the default address.
-// ======================================================
-export const selectAddress = async (req, res) => {
-  try {
-
-    const user = await User.findById(req.user.id);
-
-    if (!user) {
-      return res.status(404).json({
-        success: false,
-        message: "User not found.",
-      });
-    }
-
-    let found = false;
-
-    user.addresses.forEach((address) => {
-      if (address._id.toString() === req.params.id) {
-        address.selectedAddress = true;
-        found = true;
-      } else {
-        address.selectedAddress = false;
-      }
-    });
-
-    if (!found) {
-      return res.status(404).json({
-        success: false,
-        message: "Address not found.",
-      });
-    }
-
-    await user.save();
-
-    res.status(200).json({
-      success: true,
-      message: "Default address updated successfully.",
-      data: user.addresses,
-    });
-
-  } catch (error) {
-    res.status(500).json({
-      success: false,
-      message: error.message,
-    });
+  if (req.body.selectedAddress === true) {
+    clearSelectedFlag(user.addresses);
   }
-};
+
+  for (const field of UPDATABLE_ADDRESS_FIELDS) {
+    if (req.body[field] !== undefined) {
+      address[field] =
+        typeof req.body[field] === "string"
+          ? req.body[field].trim()
+          : req.body[field];
+    }
+  }
+
+  await user.save();
+
+  return sendSuccess(res, {
+    statusCode: HTTP_STATUS.OK,
+    message: "Address updated successfully.",
+    data: address,
+  });
+});
+
+// DELETE /api/users/address/:id
+export const deleteAddress = asyncHandler(async (req, res) => {
+  const user = await findUserOrFail(req.user.id);
+  const address = user.addresses.id(req.params.id);
+
+  if (!address) {
+    throw new ApiError(HTTP_STATUS.NOT_FOUND, "Address not found.");
+  }
+
+  const wasSelected = address.selectedAddress;
+  address.deleteOne();
+
+  if (wasSelected && user.addresses.length > 0) {
+    user.addresses[0].selectedAddress = true;
+  }
+
+  await user.save();
+
+  return sendSuccess(res, {
+    statusCode: HTTP_STATUS.OK,
+    message: "Address deleted successfully.",
+    data: user.addresses,
+  });
+});
+
+// PATCH /api/users/address/:id/select
+export const selectAddress = asyncHandler(async (req, res) => {
+  const user = await findUserOrFail(req.user.id);
+  const target = user.addresses.id(req.params.id);
+
+  if (!target) {
+    throw new ApiError(HTTP_STATUS.NOT_FOUND, "Address not found.");
+  }
+
+  clearSelectedFlag(user.addresses);
+  target.selectedAddress = true;
+  await user.save();
+
+  return sendSuccess(res, {
+    statusCode: HTTP_STATUS.OK,
+    message: "Default address updated successfully.",
+    data: user.addresses,
+  });
+});

@@ -1,15 +1,24 @@
 {
   "name": "cartify-backend",
+  "version": "1.0.0",
+  "description": "Production-ready REST API backend for the Cartify e-commerce Flutter application",
   "type": "module",
   "main": "src/server.js",
   "scripts": {
     "start": "node src/server.js",
-    "dev": "nodemon src/server.js"
+    "dev": "nodemon src/server.js",
+    "seed": "node src/seed/seed.js",
+    "test": "node --test tests"
   },
-  "keywords": [],
+  "keywords": [
+    "cartify",
+    "ecommerce",
+    "express",
+    "mongodb",
+    "rest-api"
+  ],
   "author": "",
   "license": "ISC",
-  "description": "",
   "dependencies": {
     "axios": "^1.18.1",
     "bcryptjs": "^3.0.3",

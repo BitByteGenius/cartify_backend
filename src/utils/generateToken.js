@@ -1,15 +1,10 @@
 import jwt from "jsonwebtoken";
+import env from "../config/env.js";
 
 const generateToken = (userId) => {
-  return jwt.sign(
-    {
-      id: userId,
-    },
-    process.env.JWT_SECRET,
-    {
-      expiresIn: "30d",
-    }
-  );
+  return jwt.sign({ id: userId }, env.jwtSecret, {
+    expiresIn: env.jwtExpiresIn,
+  });
 };
 
 export default generateToken;

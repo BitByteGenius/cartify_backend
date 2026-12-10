@@ -1,292 +1,139 @@
-import User from "../models/user.model.js";
 import { Readable } from "stream";
+import User from "../models/user.model.js";
 import cloudinary from "../config/cloudinary.js";
+import { isCloudinaryConfigured } from "../config/env.js";
+import { HTTP_STATUS } from "../constants/httpStatus.js";
+import ApiError from "../utils/apiError.js";
+import asyncHandler from "../utils/asyncHandler.js";
+import { sendSuccess } from "../utils/apiResponse.js";
+import { extractAllowedProfileUpdates } from "../validations/user.validation.js";
 
+const applyProfileUpdates = async (userId, body, successMessage, res) => {
+  const updates = extractAllowedProfileUpdates(body);
 
-// ======================================================
-// GET USER PROFILE
-// Returns the logged-in user's information
-// ======================================================
-export const getUserProfile = async (req, res) => {
-  try {
-    // Find user and hide password
-    const user = await User.findById(req.user.id).select("-password");
+  const user = await User.findByIdAndUpdate(userId, updates, {
+    new: true,
+    runValidators: true,
+  });
 
-    // User not found
-    if (!user) {
-      return res.status(404).json({
-        success: false,
-        message: "User not found.",
-      });
-    }
-
-    // Success response
-    res.status(200).json({
-      success: true,
-      data: user,
-    });
-
-  } catch (error) {
-    res.status(500).json({
-      success: false,
-      message: error.message,
-    });
+  if (!user) {
+    throw new ApiError(HTTP_STATUS.NOT_FOUND, "User not found.");
   }
+
+  return sendSuccess(res, {
+    statusCode: HTTP_STATUS.OK,
+    message: successMessage,
+    data: user.toSafeJSON(),
+  });
 };
 
+// GET /api/users/profile
+export const getUserProfile = asyncHandler(async (req, res) => {
+  const user = await User.findById(req.user.id);
 
-
-// ======================================================
-// UPDATE COMPLETE PROFILE
-// Allows updating only specific fields
-// ======================================================
-export const updateProfile = async (req, res) => {
-  try {
-
-    // Fields allowed to be updated
-    const allowedFields = [
-      "firstName",
-      "lastName",
-      "username",
-      "phoneNumber",
-      "profilePicture",
-    ];
-
-    // Object containing only allowed updates
-    const updates = {};
-
-    allowedFields.forEach((field) => {
-      if (req.body[field] !== undefined) {
-        updates[field] = req.body[field];
-      }
-    });
-
-    // Update user
-    const user = await User.findByIdAndUpdate(
-      req.user.id,
-      updates,
-      {
-        new: true,
-        runValidators: true,
-      }
-    ).select("-password");
-
-    if (!user) {
-      return res.status(404).json({
-        success: false,
-        message: "User not found.",
-      });
-    }
-
-    res.status(200).json({
-      success: true,
-      message: "Profile updated successfully.",
-      data: user,
-    });
-
-  } catch (error) {
-    res.status(500).json({
-      success: false,
-      message: error.message,
-    });
+  if (!user) {
+    throw new ApiError(HTTP_STATUS.NOT_FOUND, "User not found.");
   }
-};
 
+  return sendSuccess(res, {
+    statusCode: HTTP_STATUS.OK,
+    message: "Profile fetched successfully.",
+    data: user.toSafeJSON(),
+  });
+});
 
+// PUT /api/users/profile
+export const updateProfile = asyncHandler(async (req, res) => {
+  return applyProfileUpdates(
+    req.user.id,
+    req.body,
+    "Profile updated successfully.",
+    res
+  );
+});
 
-// ======================================================
-// UPDATE SINGLE FIELD
-// Example:
-// {
-//   "firstName":"Rahul"
-// }
-//
-// This endpoint is useful for updating one field
-// without sending the complete profile.
-// ======================================================
-export const updateSingleField = async (req, res) => {
-  try {
+// PATCH /api/users/profile
+export const updateSingleField = asyncHandler(async (req, res) => {
+  return applyProfileUpdates(
+    req.user.id,
+    req.body,
+    "Field updated successfully.",
+    res
+  );
+});
 
-    // Fields that are allowed to be updated
-    const allowedFields = [
-      "firstName",
-      "lastName",
-      "username",
-      "phoneNumber",
-      "profilePicture",
-    ];
-
-    const updates = {};
-
-    allowedFields.forEach((field) => {
-      if (req.body[field] !== undefined) {
-        updates[field] = req.body[field];
-      }
-    });
-
-    const user = await User.findByIdAndUpdate(
-      req.user.id,
-      updates,
-      {
-        new: true,
-        runValidators: true,
-      }
-    ).select("-password");
-
-    if (!user) {
-      return res.status(404).json({
-        success: false,
-        message: "User not found.",
-      });
-    }
-
-    res.status(200).json({
-      success: true,
-      message: "Field updated successfully.",
-      data: user,
-    });
-
-  } catch (error) {
-    res.status(500).json({
-      success: false,
-      message: error.message,
-    });
+// POST /api/users/profile/image
+export const uploadProfileImage = asyncHandler(async (req, res) => {
+  if (!req.file) {
+    throw new ApiError(HTTP_STATUS.BAD_REQUEST, "Please upload an image.");
   }
-};
 
+  if (!isCloudinaryConfigured()) {
+    throw new ApiError(
+      HTTP_STATUS.SERVICE_UNAVAILABLE,
+      "Image upload service is not configured."
+    );
+  }
 
+  const user = await User.findById(req.user.id);
+  if (!user) {
+    throw new ApiError(HTTP_STATUS.NOT_FOUND, "User not found.");
+  }
 
-// ======================================================
-// UPLOAD PROFILE IMAGE
-//
-// Upload image to Cloudinary
-// Save Cloudinary URL in MongoDB
-// ======================================================
-// export const uploadProfileImage = async (req, res) => {
-//   try {
-
-//     // Check image exists
-//     if (!req.file) {
-//       return res.status(400).json({
-//         success: false,
-//         message: "Please upload an image.",
-//       });
-//     }
-
-//     // Upload image to Cloudinary
-//     const result = await cloudinary.uploader.upload(
-//       `data:${req.file.mimetype};base64,${req.file.buffer.toString("base64")}`,
-//       {
-//         folder: "Users/Images/Profile",
-//       }
-//     );
-
-//     // Save image URL in database
-//     await User.findByIdAndUpdate(req.user.id, {
-//       profilePicture: result.secure_url,
-//     });
-
-//     res.status(200).json({
-//       success: true,
-//       message: "Profile image uploaded successfully.",
-//       imageUrl: result.secure_url,
-//     });
-
-//   } catch (error) {
-//     res.status(500).json({
-//       success: false,
-//       message: error.message,
-//     });
-//   }
-// };
-
-export const uploadProfileImage = async (req, res) => {
-  try {
-    if (!req.file) {
-      return res.status(400).json({
-        success: false,
-        message: "Please upload an image.",
-      });
-    }
-
-    const user = await User.findById(req.user.id);
-
-    if (!user) {
-      return res.status(404).json({
-        success: false,
-        message: "User not found.",
-      });
-    }
-
-    // Delete previous Cloudinary image
-    if (user.profilePicturePublicId) {
+  if (user.profilePicturePublicId) {
+    try {
       await cloudinary.uploader.destroy(user.profilePicturePublicId);
+    } catch (err) {
+      console.warn("Previous Cloudinary image cleanup failed:", err.message);
     }
-
-    // Upload new image
-    const result = await new Promise((resolve, reject) => {
-      const stream = cloudinary.uploader.upload_stream(
-        {
-          folder: "Users/Images/Profile",
-          resource_type: "image",
-        },
-        (error, result) => {
-          if (error) return reject(error);
-          resolve(result);
-        }
-      );
-
-      Readable.from(req.file.buffer).pipe(stream);
-    });
-
-    user.profilePicture = result.secure_url;
-    user.profilePicturePublicId = result.public_id;
-
-    await user.save();
-
-    return res.status(200).json({
-      success: true,
-      message: "Profile image uploaded successfully.",
-      imageUrl: result.secure_url,
-    });
-
-  } catch (error) {
-    console.error(error);
-
-    return res.status(500).json({
-      success: false,
-      message: error.message,
-    });
   }
-};
 
+  const result = await new Promise((resolve, reject) => {
+    const stream = cloudinary.uploader.upload_stream(
+      {
+        folder: "Users/Images/Profile",
+        resource_type: "image",
+      },
+      (error, uploadResult) => {
+        if (error) return reject(error);
+        return resolve(uploadResult);
+      }
+    );
 
-// ======================================================
-// DELETE ACCOUNT
-//
-// Permanently removes the logged-in user's account.
-// ======================================================
-export const deleteAccount = async (req, res) => {
-  try {
+    Readable.from(req.file.buffer).pipe(stream);
+  });
 
-    const user = await User.findByIdAndDelete(req.user.id);
+  user.profilePicture = result.secure_url;
+  user.profilePicturePublicId = result.public_id;
+  await user.save();
 
-    if (!user) {
-      return res.status(404).json({
-        success: false,
-        message: "User not found.",
-      });
+  return sendSuccess(res, {
+    statusCode: HTTP_STATUS.OK,
+    message: "Profile image uploaded successfully.",
+    imageUrl: result.secure_url,
+    data: { imageUrl: result.secure_url },
+  });
+});
+
+// DELETE /api/users/profile
+export const deleteAccount = asyncHandler(async (req, res) => {
+  const user = await User.findById(req.user.id);
+  if (!user) {
+    throw new ApiError(HTTP_STATUS.NOT_FOUND, "User not found.");
+  }
+
+  if (user.profilePicturePublicId && isCloudinaryConfigured()) {
+    try {
+      await cloudinary.uploader.destroy(user.profilePicturePublicId);
+    } catch (err) {
+      console.warn("Cloudinary asset cleanup on delete failed:", err.message);
     }
-
-    res.status(200).json({
-      success: true,
-      message: "Account deleted successfully.",
-    });
-
-  } catch (error) {
-    res.status(500).json({
-      success: false,
-      message: error.message,
-    });
   }
-};
+
+  await user.deleteOne();
+
+  return sendSuccess(res, {
+    statusCode: HTTP_STATUS.OK,
+    message: "Account deleted successfully.",
+  });
+});

@@ -1,0 +1,135 @@
+import Product from "../models/product.model.js";
+import { HTTP_STATUS } from "../constants/httpStatus.js";
+import ApiError from "../utils/apiError.js";
+import asyncHandler from "../utils/asyncHandler.js";
+import { sendSuccess } from "../utils/apiResponse.js";
+
+const normalizeProductPayload = (body = {}) => {
+  const mapped = {};
+  const fieldMap = [
+    ["SKU", ["SKU", "sku"]],
+    ["Title", ["Title", "title"]],
+    ["Stock", ["Stock", "stock"]],
+    ["Price", ["Price", "price"]],
+    ["SalePrice", ["SalePrice", "salePrice"]],
+    ["Thumbnail", ["Thumbnail", "thumbnail"]],
+    ["Images", ["Images", "images"]],
+    ["IsFeatured", ["IsFeatured", "isFeatured"]],
+    ["CategoryId", ["CategoryId", "categoryId"]],
+    ["Brand", ["Brand", "brand"]],
+    ["Description", ["Description", "description"]],
+    ["ProductType", ["ProductType", "productType"]],
+    ["ProductAttributes", ["ProductAttributes", "productAttributes"]],
+    ["ProductVariations", ["ProductVariations", "productVariations"]],
+  ];
+
+  for (const [targetKey, aliases] of fieldMap) {
+    for (const alias of aliases) {
+      if (body[alias] !== undefined) {
+        mapped[targetKey] = body[alias];
+        break;
+      }
+    }
+  }
+  return mapped;
+};
+
+// GET /api/products
+export const getProducts = asyncHandler(async (req, res) => {
+  const filter = {};
+
+  if (req.query.featured !== undefined) {
+    filter.IsFeatured = req.query.featured === "true";
+  }
+  if (req.query.categoryId) {
+    filter.CategoryId = req.query.categoryId;
+  }
+  if (req.query.search) {
+    const regex = new RegExp(String(req.query.search).trim(), "i");
+    filter.$or = [{ Title: regex }, { Description: regex }];
+  }
+
+  const page = Math.max(Number(req.query.page) || 1, 1);
+  const limit = Math.min(Math.max(Number(req.query.limit) || 20, 1), 100);
+  const skip = (page - 1) * limit;
+
+  let sortOption = { createdAt: -1 };
+  if (req.query.sort === "price_asc") sortOption = { Price: 1 };
+  else if (req.query.sort === "price_desc") sortOption = { Price: -1 };
+  else if (req.query.sort === "name") sortOption = { Title: 1 };
+
+  const [products, total] = await Promise.all([
+    Product.find(filter).sort(sortOption).skip(skip).limit(limit),
+    Product.countDocuments(filter),
+  ]);
+
+  return sendSuccess(res, {
+    statusCode: HTTP_STATUS.OK,
+    message: "Products fetched successfully.",
+    data: products,
+    pagination: {
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit) || 1,
+    },
+  });
+});
+
+// GET /api/products/:id
+export const getProductById = asyncHandler(async (req, res) => {
+  const product = await Product.findById(req.params.id);
+  if (!product) {
+    throw new ApiError(HTTP_STATUS.NOT_FOUND, "Product not found.");
+  }
+
+  return sendSuccess(res, {
+    statusCode: HTTP_STATUS.OK,
+    message: "Product fetched successfully.",
+    data: product,
+  });
+});
+
+// POST /api/products
+export const createProduct = asyncHandler(async (req, res) => {
+  const payload = normalizeProductPayload(req.body);
+  const product = await Product.create(payload);
+
+  return sendSuccess(res, {
+    statusCode: HTTP_STATUS.CREATED,
+    message: "Product created successfully.",
+    data: product,
+  });
+});
+
+// PUT /api/products/:id
+export const updateProduct = asyncHandler(async (req, res) => {
+  const updates = normalizeProductPayload(req.body);
+  const product = await Product.findByIdAndUpdate(req.params.id, updates, {
+    new: true,
+    runValidators: true,
+  });
+
+  if (!product) {
+    throw new ApiError(HTTP_STATUS.NOT_FOUND, "Product not found.");
+  }
+
+  return sendSuccess(res, {
+    statusCode: HTTP_STATUS.OK,
+    message: "Product updated successfully.",
+    data: product,
+  });
+});
+
+// DELETE /api/products/:id
+export const deleteProduct = asyncHandler(async (req, res) => {
+  const product = await Product.findByIdAndDelete(req.params.id);
+  if (!product) {
+    throw new ApiError(HTTP_STATUS.NOT_FOUND, "Product not found.");
+  }
+
+  return sendSuccess(res, {
+    statusCode: HTTP_STATUS.OK,
+    message: "Product deleted successfully.",
+  });
+});

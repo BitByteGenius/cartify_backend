@@ -19,12 +19,34 @@ const cartLineItemSchema = new mongoose.Schema(
   { _id: false }
 );
 
+const orderTimelineSchema = new mongoose.Schema(
+  {
+    status: { type: String, required: true },
+    note: { type: String, default: "" },
+    timestamp: { type: Date, default: Date.now },
+    actorRole: { type: String, default: "system" },
+  },
+  { _id: false }
+);
+
 const orderSchema = new mongoose.Schema(
   {
     userId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
       required: true,
+      index: true,
+    },
+    vendorId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+      index: true,
+    },
+    cityId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "City",
+      default: null,
       index: true,
     },
     status: {
@@ -36,6 +58,44 @@ const orderSchema = new mongoose.Schema(
       type: Number,
       required: true,
       min: 0,
+    },
+    deliveryCharge: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    discountAmount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    commissionAmount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    netAmount: {
+      type: Number,
+      default: null,
+    },
+    paymentStatus: {
+      type: String,
+      enum: ["pending", "paid", "failed", "refunded"],
+      default: "pending",
+    },
+    settlementStatus: {
+      type: String,
+      enum: ["pending", "settled"],
+      default: "pending",
+    },
+    rejectionReason: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+    timeline: {
+      type: [orderTimelineSchema],
+      default: [],
     },
     orderDate: {
       type: Date,
@@ -65,12 +125,16 @@ const orderSchema = new mongoose.Schema(
       transform(_doc, ret) {
         ret.id = String(ret._id);
         ret.userId = String(ret.userId);
+        if (ret.vendorId) ret.vendorId = String(ret.vendorId);
+        if (ret.cityId) ret.cityId = String(ret.cityId);
         delete ret.__v;
         return ret;
       },
     },
   }
 );
+
+orderSchema.index({ vendorId: 1, cityId: 1, orderDate: -1 });
 
 const Order = mongoose.model("Order", orderSchema);
 

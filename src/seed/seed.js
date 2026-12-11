@@ -3,22 +3,36 @@ import { validateEnv } from "../config/env.js";
 import connectDB from "../config/db.js";
 import Banner from "../models/banner.model.js";
 import Category from "../models/category.model.js";
+import City from "../models/city.model.js";
 import Product from "../models/product.model.js";
 import Coupon from "../models/coupon.model.js";
+import Order from "../models/order.model.js";
+import Notification from "../models/notification.model.js";
+import Settlement from "../models/settlement.model.js";
+import User from "../models/user.model.js";
 
 const sampleBanners = [
   {
-    imageUrl: "https://images.unsplash.com/photo-1607082348824-0a96f2a4b9da?w=1200",
+    imageUrl:
+      "https://images.unsplash.com/photo-1542838132-92c53300491e?w=1200&q=80&auto=format&fit=crop",
     targetScreen: "/store",
     active: true,
   },
   {
-    imageUrl: "https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=1200",
+    imageUrl:
+      "https://images.unsplash.com/photo-1610832958506-aa56368176cf?w=1200&q=80&auto=format&fit=crop",
     targetScreen: "/all-products",
     active: true,
   },
   {
-    imageUrl: "https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=1200",
+    imageUrl:
+      "https://images.unsplash.com/photo-1550583724-b2692b85b150?w=1200&q=80&auto=format&fit=crop",
+    targetScreen: "/search",
+    active: true,
+  },
+  {
+    imageUrl:
+      "https://images.unsplash.com/photo-1509440159596-0249088772ff?w=1200&q=80&auto=format&fit=crop",
     targetScreen: "/favourites",
     active: true,
   },
@@ -26,44 +40,66 @@ const sampleBanners = [
 
 const sampleCategories = [
   {
-    name: "Sports",
+    name: "Fruits & Veg",
     parentId: null,
-    image: "assets/icons/categories/icons8-bowling-64.png",
+    image:
+      "https://images.unsplash.com/photo-1619566636858-adf3ef46400b?w=400&q=80&auto=format&fit=crop",
     isActive: true,
     isFeatured: true,
   },
   {
-    name: "Shoes",
+    name: "Dairy & Eggs",
     parentId: null,
-    image: "assets/icons/categories/icons8-shoes-64.png",
+    image:
+      "https://images.unsplash.com/photo-1628088062854-d1870b4553da?w=400&q=80&auto=format&fit=crop",
     isActive: true,
     isFeatured: true,
   },
   {
-    name: "Clothes",
+    name: "Bakery & Bread",
     parentId: null,
-    image: "assets/icons/categories/icons8-tailors-dummy-64.png",
+    image:
+      "https://images.unsplash.com/photo-1509440159596-0249088772ff?w=400&q=80&auto=format&fit=crop",
     isActive: true,
     isFeatured: true,
   },
   {
-    name: "Electronics",
+    name: "Pantry Staples",
     parentId: null,
-    image: "assets/icons/categories/icons8-smartphone-64.png",
+    image:
+      "https://images.unsplash.com/photo-1586201375761-83865001e31c?w=400&q=80&auto=format&fit=crop",
     isActive: true,
     isFeatured: true,
   },
   {
-    name: "Furniture",
+    name: "Beverages",
     parentId: null,
-    image: "assets/icons/categories/icons8-dining-chair-64.png",
+    image:
+      "https://images.unsplash.com/photo-1544787219-7f47ccb76574?w=400&q=80&auto=format&fit=crop",
     isActive: true,
     isFeatured: true,
   },
   {
-    name: "Cosmetics",
+    name: "Snacks & Nuts",
     parentId: null,
-    image: "assets/icons/categories/icons8-cosmetics-64.png",
+    image:
+      "https://images.unsplash.com/photo-1599599810769-bcde5a160d32?w=400&q=80&auto=format&fit=crop",
+    isActive: true,
+    isFeatured: true,
+  },
+  {
+    name: "Spices & Oil",
+    parentId: null,
+    image:
+      "https://images.unsplash.com/photo-1596040033229-a9821ebd058d?w=400&q=80&auto=format&fit=crop",
+    isActive: true,
+    isFeatured: true,
+  },
+  {
+    name: "Household Care",
+    parentId: null,
+    image:
+      "https://images.unsplash.com/photo-1584813470613-5b1c1cad3d69?w=400&q=80&auto=format&fit=crop",
     isActive: true,
     isFeatured: true,
   },
@@ -71,138 +107,250 @@ const sampleCategories = [
 
 const sampleProducts = [
   {
-    SKU: "NK-AIR-001",
-    Title: "Nike Air Jordan Red & Black",
-    Stock: 25,
-    Price: 4999,
-    SalePrice: 3999,
-    Thumbnail: "assets/images/products/NikeAirJOrdonBlackRed.png",
+    SKU: "GR-FRT-001",
+    Title: "Organic Honeycrisp Apples (Farm Fresh)",
+    Stock: 48,
+    Price: 220,
+    SalePrice: 179,
+    Thumbnail:
+      "https://images.unsplash.com/photo-1560806887-1e4cd0b6cbd6?w=800&q=80&auto=format&fit=crop",
     Images: [
-      "assets/images/products/NikeAirJOrdonBlackRed.png",
-      "assets/images/products/NikeAirJOrdonOrange.png",
-      "assets/images/products/NikeAirJOrdonWhiteRed.png",
+      "https://images.unsplash.com/photo-1560806887-1e4cd0b6cbd6?w=800&q=80&auto=format&fit=crop",
+      "https://images.unsplash.com/photo-1567306226416-28f0efdc88ce?w=800&q=80&auto=format&fit=crop",
     ],
     IsFeatured: true,
-    CategoryId: "shoes",
+    CategoryId: "cat_fruits_veg",
     Brand: {
-      Id: "nike",
-      Name: "Nike",
-      Images: "assets/icons/categories/icons8-shoes-64.png",
-      ProductCount: 120,
+      Id: "farmtobucket",
+      Name: "FarmToBucket Fresh",
+      Images:
+        "https://images.unsplash.com/photo-1619566636858-adf3ef46400b?w=200&q=80&auto=format&fit=crop",
+      ProductCount: 4,
       IsFeatured: true,
     },
     Description:
-      "Classic high-top basketball shoes engineered with responsive cushioning and durable rubber traction.",
+      "Handpicked crisp Honeycrisp apples harvested without synthetic wax or preservatives.",
     ProductType: "ProductType.variable",
     ProductAttributes: [
-      { Name: "Color", Values: ["red", "orange", "white"] },
-      { Name: "Size", Values: ["EU 40", "EU 42", "EU 44"] },
+      { Name: "Pack Size", Values: ["500g", "1kg", "2kg"] },
     ],
     ProductVariations: [
       {
-        Id: "v1",
-        SKU: "NK-RED-40",
-        Image: "assets/images/products/NikeAirJOrdonBlackRed.png",
-        Description: "Red / Black colorway in EU 40",
-        Price: 4999,
-        SalePrice: 3999,
+        Id: "v-app-500",
+        SKU: "GR-FRT-001-500",
+        Image:
+          "https://images.unsplash.com/photo-1560806887-1e4cd0b6cbd6?w=800&q=80&auto=format&fit=crop",
+        Description: "Fresh 500g family pack (approx 3-4 apples)",
+        Price: 120,
+        SalePrice: 99,
+        Stock: 20,
+        AttributeValues: { "Pack Size": "500g" },
+      },
+      {
+        Id: "v-app-1k",
+        SKU: "GR-FRT-001-1K",
+        Image:
+          "https://images.unsplash.com/photo-1567306226416-28f0efdc88ce?w=800&q=80&auto=format&fit=crop",
+        Description: "Value 1kg orchard basket",
+        Price: 220,
+        SalePrice: 179,
+        Stock: 18,
+        AttributeValues: { "Pack Size": "1kg" },
+      },
+      {
+        Id: "v-app-2k",
+        SKU: "GR-FRT-001-2K",
+        Image:
+          "https://images.unsplash.com/photo-1560806887-1e4cd0b6cbd6?w=800&q=80&auto=format&fit=crop",
+        Description: "2kg weekly saver crate",
+        Price: 410,
+        SalePrice: 339,
         Stock: 10,
-        AttributeValues: { Color: "red", Size: "EU 40" },
-      },
-      {
-        Id: "v2",
-        SKU: "NK-ORG-42",
-        Image: "assets/images/products/NikeAirJOrdonOrange.png",
-        Description: "Orange colorway in EU 42",
-        Price: 5299,
-        SalePrice: 4299,
-        Stock: 8,
-        AttributeValues: { Color: "orange", Size: "EU 42" },
-      },
-      {
-        Id: "v3",
-        SKU: "NK-WHT-44",
-        Image: "assets/images/products/NikeAirJOrdonWhiteRed.png",
-        Description: "White / Red colorway in EU 44",
-        Price: 5499,
-        SalePrice: 0,
-        Stock: 7,
-        AttributeValues: { Color: "white", Size: "EU 44" },
+        AttributeValues: { "Pack Size": "2kg" },
       },
     ],
   },
   {
-    SKU: "LJ-BLK-002",
-    Title: "Classic Leather Jacket",
-    Stock: 15,
-    Price: 3499,
-    SalePrice: 2799,
-    Thumbnail: "assets/images/products/leather_jacket_1.png",
+    SKU: "GR-VEG-002",
+    Title: "Hass Avocados (Ripe & Ready)",
+    Stock: 35,
+    Price: 240,
+    SalePrice: 195,
+    Thumbnail:
+      "https://images.unsplash.com/photo-1523049673857-eb18f1d7b578?w=800&q=80&auto=format&fit=crop",
     Images: [
-      "assets/images/products/leather_jacket_1.png",
-      "assets/images/products/leather_jacket_2.png",
+      "https://images.unsplash.com/photo-1523049673857-eb18f1d7b578?w=800&q=80&auto=format&fit=crop",
     ],
     IsFeatured: true,
-    CategoryId: "clothes",
+    CategoryId: "cat_fruits_veg",
     Brand: {
-      Id: "zara",
-      Name: "Zara",
-      Images: "assets/icons/categories/icons8-tailors-dummy-64.png",
-      ProductCount: 45,
+      Id: "farmtobucket",
+      Name: "FarmToBucket Fresh",
+      Images:
+        "https://images.unsplash.com/photo-1619566636858-adf3ef46400b?w=200&q=80&auto=format&fit=crop",
+      ProductCount: 4,
       IsFeatured: true,
     },
-    Description: "Tailored faux-leather jacket with soft inner lining.",
+    Description:
+      "Creamy Hass avocados sourced fresh daily for salads, toast, and guacamole.",
     ProductType: "ProductType.single",
     ProductAttributes: [],
     ProductVariations: [],
   },
   {
-    SKU: "SM-S9-003",
-    Title: "Samsung Galaxy S9",
-    Stock: 12,
-    Price: 29999,
-    SalePrice: 24999,
-    Thumbnail: "assets/images/products/samsung_s9_mobile.png",
+    SKU: "GR-DAI-003",
+    Title: "A2 Gir Cow Fresh Milk",
+    Stock: 60,
+    Price: 95,
+    SalePrice: 85,
+    Thumbnail:
+      "https://images.unsplash.com/photo-1563636619-e9143da7973b?w=800&q=80&auto=format&fit=crop",
     Images: [
-      "assets/images/products/samsung_s9_mobile.png",
-      "assets/images/products/samsung_s9_mobile_back.png",
+      "https://images.unsplash.com/photo-1563636619-e9143da7973b?w=800&q=80&auto=format&fit=crop",
     ],
     IsFeatured: true,
-    CategoryId: "electronics",
+    CategoryId: "cat_dairy_eggs",
     Brand: {
-      Id: "samsung",
-      Name: "Samsung",
-      Images: "assets/icons/categories/icons8-smartphone-64.png",
-      ProductCount: 30,
+      Id: "amulgold",
+      Name: "Amul Gold",
+      Images:
+        "https://images.unsplash.com/photo-1628088062854-d1870b4553da?w=200&q=80&auto=format&fit=crop",
+      ProductCount: 3,
       IsFeatured: true,
     },
-    Description: "Flagship AMOLED smartphone with dual-aperture camera.",
+    Description:
+      "Farm-chilled A2 whole cow milk delivered in recyclable glass bottles.",
+    ProductType: "ProductType.variable",
+    ProductAttributes: [
+      { Name: "Volume", Values: ["500ml", "1L"] },
+    ],
+    ProductVariations: [
+      {
+        Id: "v-milk-500",
+        SKU: "GR-DAI-003-500",
+        Image:
+          "https://images.unsplash.com/photo-1563636619-e9143da7973b?w=800&q=80&auto=format&fit=crop",
+        Description: "500ml morning fresh bottle",
+        Price: 52,
+        SalePrice: 46,
+        Stock: 30,
+        AttributeValues: { Volume: "500ml" },
+      },
+      {
+        Id: "v-milk-1l",
+        SKU: "GR-DAI-003-1L",
+        Image:
+          "https://images.unsplash.com/photo-1563636619-e9143da7973b?w=800&q=80&auto=format&fit=crop",
+        Description: "1 Litre family glass bottle",
+        Price: 95,
+        SalePrice: 85,
+        Stock: 30,
+        AttributeValues: { Volume: "1L" },
+      },
+    ],
+  },
+  {
+    SKU: "GR-BAK-004",
+    Title: "Artisan Sourdough Country Loaf",
+    Stock: 24,
+    Price: 165,
+    SalePrice: 140,
+    Thumbnail:
+      "https://images.unsplash.com/photo-1586444248902-2f64eddc13df?w=800&q=80&auto=format&fit=crop",
+    Images: [
+      "https://images.unsplash.com/photo-1586444248902-2f64eddc13df?w=800&q=80&auto=format&fit=crop",
+    ],
+    IsFeatured: true,
+    CategoryId: "cat_bakery",
+    Brand: {
+      Id: "bakerstreet",
+      Name: "Baker Street",
+      Images:
+        "https://images.unsplash.com/photo-1509440159596-0249088772ff?w=200&q=80&auto=format&fit=crop",
+      ProductCount: 2,
+      IsFeatured: true,
+    },
+    Description:
+      "Slow-fermented 24-hour stone-baked sourdough with golden crust and airy crumb.",
     ProductType: "ProductType.single",
     ProductAttributes: [],
     ProductVariations: [],
   },
   {
-    SKU: "TS-BLU-004",
-    Title: "Cotton Collar T-Shirt",
-    Stock: 40,
-    Price: 999,
-    SalePrice: 749,
-    Thumbnail: "assets/images/products/tshirt_blue_collar.png",
+    SKU: "GR-PAN-005",
+    Title: "Aged Himalayan Basmati Rice",
+    Stock: 50,
+    Price: 210,
+    SalePrice: 175,
+    Thumbnail:
+      "https://images.unsplash.com/photo-1586201375761-83865001e31c?w=800&q=80&auto=format&fit=crop",
     Images: [
-      "assets/images/products/tshirt_blue_collar.png",
-      "assets/images/products/tshirt_green_collar.png",
-      "assets/images/products/tshirt_red_collar.png",
+      "https://images.unsplash.com/photo-1586201375761-83865001e31c?w=800&q=80&auto=format&fit=crop",
     ],
     IsFeatured: true,
-    CategoryId: "clothes",
+    CategoryId: "cat_pantry",
     Brand: {
-      Id: "nike",
-      Name: "Nike",
-      Images: "assets/icons/categories/icons8-tailors-dummy-64.png",
-      ProductCount: 120,
+      Id: "organicharvest",
+      Name: "Organic Harvest",
+      Images:
+        "https://images.unsplash.com/photo-1586201375761-83865001e31c?w=200&q=80&auto=format&fit=crop",
+      ProductCount: 3,
       IsFeatured: true,
     },
-    Description: "Breathable everyday cotton polo T-shirt.",
+    Description:
+      "Extra-long aromatic basmati grains naturally aged 18 months for fluffy biryani.",
+    ProductType: "ProductType.variable",
+    ProductAttributes: [
+      { Name: "Weight", Values: ["1kg", "5kg"] },
+    ],
+    ProductVariations: [
+      {
+        Id: "v-rice-1k",
+        SKU: "GR-PAN-005-1K",
+        Image:
+          "https://images.unsplash.com/photo-1586201375761-83865001e31c?w=800&q=80&auto=format&fit=crop",
+        Description: "1kg resealable pantry pouch",
+        Price: 210,
+        SalePrice: 175,
+        Stock: 25,
+        AttributeValues: { Weight: "1kg" },
+      },
+      {
+        Id: "v-rice-5k",
+        SKU: "GR-PAN-005-5K",
+        Image:
+          "https://images.unsplash.com/photo-1586201375761-83865001e31c?w=800&q=80&auto=format&fit=crop",
+        Description: "5kg family economy bag",
+        Price: 920,
+        SalePrice: 780,
+        Stock: 25,
+        AttributeValues: { Weight: "5kg" },
+      },
+    ],
+  },
+  {
+    SKU: "GR-BEV-006",
+    Title: "Single-Origin Arabica Coffee Beans",
+    Stock: 30,
+    Price: 480,
+    SalePrice: 399,
+    Thumbnail:
+      "https://images.unsplash.com/photo-1559056199-641a0ac8b55e?w=800&q=80&auto=format&fit=crop",
+    Images: [
+      "https://images.unsplash.com/photo-1559056199-641a0ac8b55e?w=800&q=80&auto=format&fit=crop",
+    ],
+    IsFeatured: true,
+    CategoryId: "cat_beverages",
+    Brand: {
+      Id: "himalayanroast",
+      Name: "Himalayan Roast",
+      Images:
+        "https://images.unsplash.com/photo-1544787219-7f47ccb76574?w=200&q=80&auto=format&fit=crop",
+      ProductCount: 2,
+      IsFeatured: true,
+    },
+    Description:
+      "Medium-dark Chikmagalur Arabica roasted in small batches with cocoa notes.",
     ProductType: "ProductType.single",
     ProductAttributes: [],
     ProductVariations: [],
@@ -211,36 +359,65 @@ const sampleProducts = [
 
 const sampleCoupons = [
   {
-    code: "CARTIFY10",
-    discountAmount: 100,
-    minAmount: 500,
+    code: "FRESH10",
+    discountAmount: 50,
+    minAmount: 299,
     isActive: true,
     expiryDate: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000),
   },
   {
-    code: "SAVE250",
-    discountAmount: 250,
-    minAmount: 1500,
+    code: "GROCERY50",
+    discountAmount: 75,
+    minAmount: 499,
     isActive: true,
     expiryDate: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000),
   },
+  {
+    code: "CARTIFY100",
+    discountAmount: 100,
+    minAmount: 799,
+    isActive: true,
+    expiryDate: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000),
+  },
+  {
+    code: "WELCOME150",
+    discountAmount: 150,
+    minAmount: 1200,
+    isActive: true,
+    expiryDate: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000),
+  },
+];
+
+const sampleCities = [
+  { name: "Mumbai", state: "Maharashtra", country: "India", code: "MUM", isActive: true },
+  { name: "Bengaluru", state: "Karnataka", country: "India", code: "BLR", isActive: true },
+  { name: "Delhi", state: "Delhi", country: "India", code: "DEL", isActive: true },
 ];
 
 const seedDatabase = async () => {
   validateEnv();
   await connectDB();
 
+  const forceReseed = process.argv.includes("--force");
+  if (forceReseed) {
+    await Promise.all([
+      Banner.deleteMany({}),
+      Category.deleteMany({}),
+      Product.deleteMany({}),
+    ]);
+  }
+
   if ((await Banner.countDocuments()) === 0) {
     await Banner.insertMany(sampleBanners);
-    console.log("Seeded banners");
+    console.log("Seeded grocery banners");
   }
   if ((await Category.countDocuments()) === 0) {
     await Category.insertMany(sampleCategories);
-    console.log("Seeded categories");
+    console.log("Seeded grocery categories");
   }
   if ((await Product.countDocuments()) === 0) {
     await Product.insertMany(sampleProducts);
-    console.log("Seeded products");
+    console.log("Seeded grocery products");
   }
   for (const coupon of sampleCoupons) {
     await Coupon.updateOne(
@@ -249,7 +426,163 @@ const seedDatabase = async () => {
       { upsert: true }
     );
   }
-  console.log("Seeded coupons");
+  console.log("Seeded grocery coupons");
+
+  for (const city of sampleCities) {
+    await City.updateOne(
+      { name: city.name },
+      { $setOnInsert: city },
+      { upsert: true }
+    );
+  }
+  console.log("Seeded marketplace cities");
+
+  let demoVendor = await User.findOne({ role: "vendor" });
+  const mumbai = await City.findOne({ name: "Mumbai" });
+  if (!demoVendor && mumbai && !mumbai.vendorId) {
+    demoVendor = await User.create({
+      firstName: "Aarav",
+      lastName: "Sharma",
+      username: "vendor_mumbai",
+      email: "vendor@cartify.com",
+      password: "Vendor@123",
+      phoneNumber: "9876543210",
+      role: "vendor",
+      isActive: true,
+      isEmailVerified: true,
+      assignedCity: mumbai._id,
+      vendorProfile: {
+        businessName: "FarmToBucket Mumbai Hub",
+        businessAddress: "Plot 14, APMC Market, Vashi, Navi Mumbai",
+        accountStatus: "active",
+        commissionRate: 10,
+      },
+    });
+    mumbai.vendorId = demoVendor._id;
+    await mumbai.save();
+    console.log("Seeded demo Mumbai vendor (vendor@cartify.com / Vendor@123)");
+  }
+
+  if (demoVendor && demoVendor.assignedCity) {
+    await Product.updateMany(
+      { vendorId: null },
+      { $set: { vendorId: demoVendor._id, cityId: demoVendor.assignedCity } }
+    );
+
+    const vendorOrderCount = await Order.countDocuments({
+      vendorId: demoVendor._id,
+    });
+    if (vendorOrderCount === 0) {
+      let customer = await User.findOne({ role: "user" });
+      if (!customer) {
+        customer = await User.create({
+          firstName: "Priya",
+          lastName: "Patel",
+          username: "priya_mumbai",
+          email: "customer@cartify.com",
+          password: "Customer@123",
+          phoneNumber: "9820012345",
+          role: "user",
+          isActive: true,
+          isEmailVerified: true,
+        });
+      }
+
+      const now = Date.now();
+      const dayMs = 24 * 60 * 60 * 1000;
+      await Order.insertMany([
+        {
+          userId: customer._id,
+          vendorId: demoVendor._id,
+          cityId: demoVendor.assignedCity,
+          status: "delivered",
+          totalAmount: 1450,
+          paymentMethod: "UPI",
+          paymentStatus: "paid",
+          settlementStatus: "pending",
+          orderDate: new Date(now - 2 * dayMs),
+          deliveryDate: new Date(now - 1 * dayMs),
+          items: { cartId: "seed-1", items: [] },
+        },
+        {
+          userId: customer._id,
+          vendorId: demoVendor._id,
+          cityId: demoVendor.assignedCity,
+          status: "processing",
+          totalAmount: 680,
+          paymentMethod: "Card",
+          paymentStatus: "paid",
+          settlementStatus: "pending",
+          orderDate: new Date(now),
+          items: { cartId: "seed-2", items: [] },
+        },
+        {
+          userId: customer._id,
+          vendorId: demoVendor._id,
+          cityId: demoVendor.assignedCity,
+          status: "new",
+          totalAmount: 520,
+          paymentMethod: "Cash on Delivery",
+          paymentStatus: "pending",
+          settlementStatus: "pending",
+          orderDate: new Date(now),
+          items: { cartId: "seed-3", items: [] },
+        },
+      ]);
+      console.log("Seeded demo vendor orders");
+    }
+
+    const settlementCount = await Settlement.countDocuments({
+      vendorId: demoVendor._id,
+    });
+    if (settlementCount === 0) {
+      await Settlement.create({
+        settlementNumber: "SET-2026-0001",
+        vendorId: demoVendor._id,
+        cityId: demoVendor.assignedCity,
+        amount: 2450,
+        status: "paid",
+        paymentMethod: "NEFT Bank Transfer",
+        referenceId: "UTR9843120987",
+        settlementDate: new Date(Date.now() - 5 * 24 * 60 * 60 * 1000),
+        notes: "Weekly automated payout",
+      });
+      console.log("Seeded demo vendor settlement");
+    }
+
+    const notificationCount = await Notification.countDocuments({
+      vendorId: demoVendor._id,
+    });
+    if (notificationCount === 0) {
+      await Notification.insertMany([
+        {
+          vendorId: demoVendor._id,
+          cityId: demoVendor.assignedCity,
+          type: "new_order",
+          title: "New Order Received",
+          message: "A customer placed an order for ₹520 in Mumbai.",
+          isRead: false,
+        },
+        {
+          vendorId: demoVendor._id,
+          cityId: demoVendor.assignedCity,
+          type: "settlement_update",
+          title: "Settlement Paid",
+          message: "Settlement SET-2026-0001 for ₹2,450 was transferred via NEFT.",
+          isRead: true,
+        },
+        {
+          vendorId: demoVendor._id,
+          cityId: demoVendor.assignedCity,
+          type: "admin_announcement",
+          title: "Welcome to Cartify Vendor",
+          message: "Your Mumbai hub is active. Keep stock thresholds updated to avoid overselling.",
+          isRead: false,
+        },
+      ]);
+      console.log("Seeded demo vendor notifications");
+    }
+  }
 
   await mongoose.connection.close();
   console.log("Database seeding complete.");

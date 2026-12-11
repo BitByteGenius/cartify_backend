@@ -3,6 +3,12 @@ import { HTTP_STATUS } from "../constants/httpStatus.js";
 import ApiError from "../utils/apiError.js";
 import asyncHandler from "../utils/asyncHandler.js";
 import { sendSuccess } from "../utils/apiResponse.js";
+import {
+  recordOrderStockMovements,
+  reserveAndDeductOrderStock,
+  rollbackReservedStock,
+} from "../services/inventory.service.js";
+import { createVendorNotification } from "../services/vendorNotification.service.js";
 
 // GET /api/orders
 export const getUserOrders = asyncHandler(async (req, res) => {
@@ -55,16 +61,57 @@ export const createOrder = asyncHandler(async (req, res) => {
     items,
   } = req.body;
 
-  const order = await Order.create({
-    userId: req.user.id,
-    status,
-    totalAmount: Number(totalAmount),
-    orderDate: orderDate ? new Date(orderDate) : new Date(),
-    deliveryDate: deliveryDate ? new Date(deliveryDate) : null,
-    paymentMethod: paymentMethod.trim(),
-    address,
-    items,
+  const lineItems = Array.isArray(items?.items) ? items.items : [];
+  const { deducted, inferredVendorId, inferredCityId } =
+    await reserveAndDeductOrderStock({
+      lineItems,
+      actorId: req.user.id,
+    });
+
+  let order;
+  try {
+    order = await Order.create({
+      userId: req.user.id,
+      vendorId: inferredVendorId || null,
+      cityId: inferredCityId || null,
+      status,
+      totalAmount: Number(totalAmount),
+      orderDate: orderDate ? new Date(orderDate) : new Date(),
+      deliveryDate: deliveryDate ? new Date(deliveryDate) : null,
+      paymentMethod: paymentMethod.trim(),
+      address,
+      items,
+      timeline: [
+        {
+          status,
+          note: "Order placed",
+          timestamp: new Date(),
+          actorRole: "user",
+        },
+      ],
+    });
+  } catch (err) {
+    await rollbackReservedStock(deducted);
+    throw err;
+  }
+
+  await recordOrderStockMovements({
+    deducted,
+    orderId: order._id,
+    actorId: req.user.id,
+    actorRole: "user",
   });
+
+  if (inferredVendorId && inferredCityId) {
+    await createVendorNotification({
+      vendorId: inferredVendorId,
+      cityId: inferredCityId,
+      type: "new_order",
+      title: "New Order Received",
+      message: `Order #${String(order._id).slice(-6).toUpperCase()} for ₹${order.totalAmount} was placed.`,
+      referenceId: String(order._id),
+    });
+  }
 
   return sendSuccess(res, {
     statusCode: HTTP_STATUS.CREATED,

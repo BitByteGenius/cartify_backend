@@ -1,6 +1,7 @@
 import express from "express";
 import {
   getProducts,
+  getBrands,
   getProductById,
   createProduct,
   updateProduct,
@@ -16,6 +17,7 @@ import { validateProduct } from "../validations/shop.validation.js";
 const router = express.Router();
 
 router.get("/", getProducts);
+router.get("/brands", getBrands);
 router.get("/:id", validateObjectIdParam("id"), getProductById);
 router.post(
   "/",

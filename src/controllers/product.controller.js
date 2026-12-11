@@ -44,9 +44,15 @@ export const getProducts = asyncHandler(async (req, res) => {
   if (req.query.categoryId) {
     filter.CategoryId = req.query.categoryId;
   }
+  if (req.query.brandId) {
+    filter["Brand.Id"] = req.query.brandId;
+  }
+  if (req.query.onSale === "true") {
+    filter.SalePrice = { $gt: 0 };
+  }
   if (req.query.search) {
     const regex = new RegExp(String(req.query.search).trim(), "i");
-    filter.$or = [{ Title: regex }, { Description: regex }];
+    filter.$or = [{ Title: regex }, { Description: regex }, { "Brand.Name": regex }];
   }
 
   const page = Math.max(Number(req.query.page) || 1, 1);
@@ -57,6 +63,8 @@ export const getProducts = asyncHandler(async (req, res) => {
   if (req.query.sort === "price_asc") sortOption = { Price: 1 };
   else if (req.query.sort === "price_desc") sortOption = { Price: -1 };
   else if (req.query.sort === "name") sortOption = { Title: 1 };
+  else if (req.query.sort === "sale") sortOption = { SalePrice: -1 };
+  else if (req.query.sort === "popular") sortOption = { IsFeatured: -1, Stock: -1 };
 
   const [products, total] = await Promise.all([
     Product.find(filter).sort(sortOption).skip(skip).limit(limit),
@@ -73,6 +81,31 @@ export const getProducts = asyncHandler(async (req, res) => {
       limit,
       totalPages: Math.ceil(total / limit) || 1,
     },
+  });
+});
+
+// GET /api/products/brands & /api/brands
+export const getBrands = asyncHandler(async (_req, res) => {
+  const brands = await Product.aggregate([
+    { $match: { "Brand.Name": { $exists: true, $ne: "" } } },
+    {
+      $group: {
+        _id: { $ifNull: ["$Brand.Id", "$Brand.Name"] },
+        Id: { $first: "$Brand.Id" },
+        Name: { $first: "$Brand.Name" },
+        Images: { $first: "$Brand.Images" },
+        IsFeatured: { $first: "$Brand.IsFeatured" },
+        ProductCount: { $sum: 1 },
+      },
+    },
+    { $sort: { IsFeatured: -1, Name: 1 } },
+    { $project: { _id: 0 } },
+  ]);
+
+  return sendSuccess(res, {
+    statusCode: HTTP_STATUS.OK,
+    message: "Brands fetched successfully.",
+    data: brands,
   });
 });
 

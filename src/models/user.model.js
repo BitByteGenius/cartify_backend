@@ -90,8 +90,55 @@ const userSchema = new mongoose.Schema(
     // -------------------------
     role: {
       type: String,
-      enum: ["user", "admin"],
+      enum: ["user", "vendor", "admin"],
       default: "user",
+    },
+
+    // -------------------------
+    // Vendor & City Assignment (Super Admin managed)
+    // -------------------------
+    assignedCity: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "City",
+      default: null,
+    },
+
+    vendorProfile: {
+      type: new mongoose.Schema(
+        {
+          businessName: { type: String, trim: true, default: "" },
+          businessAddress: { type: String, trim: true, default: "" },
+          businessLogo: { type: String, default: "" },
+          businessLogoPublicId: { type: String, default: "" },
+          accountStatus: {
+            type: String,
+            enum: ["active", "suspended", "pending"],
+            default: "active",
+          },
+          commissionRate: { type: Number, default: 10, min: 0, max: 100 },
+          canFeatureProducts: { type: Boolean, default: true },
+          canManageDiscounts: { type: Boolean, default: true },
+          notificationPreferences: {
+            type: new mongoose.Schema(
+              {
+                orderAlerts: { type: Boolean, default: true },
+                stockAlerts: { type: Boolean, default: true },
+                paymentAlerts: { type: Boolean, default: true },
+                adminAnnouncements: { type: Boolean, default: true },
+              },
+              { _id: false }
+            ),
+            default: () => ({
+              orderAlerts: true,
+              stockAlerts: true,
+              paymentAlerts: true,
+              adminAnnouncements: true,
+            }),
+          },
+        },
+        { _id: false }
+      ),
+      default: null,
     },
 
     // -------------------------
@@ -170,8 +217,19 @@ userSchema.methods.comparePassword = async function (enteredPassword) {
   return bcrypt.compare(enteredPassword, this.password);
 };
 
+userSchema.index(
+  { assignedCity: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      role: "vendor",
+      assignedCity: { $type: "objectId" },
+    },
+  }
+);
+
 userSchema.methods.toSafeJSON = function () {
-  return {
+  const safe = {
     id: this._id,
     firstName: this.firstName,
     lastName: this.lastName,
@@ -183,6 +241,29 @@ userSchema.methods.toSafeJSON = function () {
     role: this.role,
     isEmailVerified: this.isEmailVerified,
   };
+
+  if (this.role === "vendor" || this.assignedCity || this.vendorProfile) {
+    safe.isActive = this.isActive;
+    if (
+      this.assignedCity &&
+      typeof this.assignedCity === "object" &&
+      this.assignedCity.name !== undefined
+    ) {
+      safe.assignedCity = {
+        id: String(this.assignedCity._id),
+        name: this.assignedCity.name,
+        state: this.assignedCity.state || "",
+        country: this.assignedCity.country || "India",
+        code: this.assignedCity.code || "",
+        isActive: Boolean(this.assignedCity.isActive),
+      };
+    } else {
+      safe.assignedCity = this.assignedCity ? String(this.assignedCity) : null;
+    }
+    safe.vendorProfile = this.vendorProfile || null;
+  }
+
+  return safe;
 };
 
 // ======================================================

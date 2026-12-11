@@ -7,6 +7,8 @@ import categoryRoutes from "./category.routes.js";
 import productRoutes from "./product.routes.js";
 import couponRoutes from "./coupon.routes.js";
 import orderRoutes from "./order.routes.js";
+import vendorRoutes from "./vendor.routes.js";
+import { getBrands } from "../controllers/product.controller.js";
 
 const router = express.Router();
 
@@ -24,7 +26,9 @@ router.use("/users/address", addressRoutes);
 router.use("/banners", bannerRoutes);
 router.use("/categories", categoryRoutes);
 router.use("/products", productRoutes);
+router.get("/brands", getBrands);
 router.use("/coupons", couponRoutes);
 router.use("/orders", orderRoutes);
+router.use("/vendor", vendorRoutes);
 
 export default router;

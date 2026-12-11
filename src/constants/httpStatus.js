@@ -12,11 +12,16 @@ export const HTTP_STATUS = {
 };
 
 export const ORDER_STATUSES = [
+  "new",
   "pending",
+  "accepted",
   "processing",
+  "ready_for_dispatch",
   "shipped",
+  "out_for_delivery",
   "delivered",
   "cancelled",
+  "returned",
 ];
 
 export const PRODUCT_TYPES = [

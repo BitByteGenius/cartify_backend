@@ -48,6 +48,7 @@ const productSchema = new mongoose.Schema(
     Images: { type: [String], default: [] },
     IsFeatured: { type: Boolean, default: false },
     CategoryId: { type: String, default: "" },
+    SubcategoryId: { type: String, default: "" },
     Brand: { type: brandSubSchema, default: null },
     Description: { type: String, default: "" },
     ProductType: {
@@ -57,12 +58,46 @@ const productSchema = new mongoose.Schema(
     },
     ProductAttributes: { type: [attributeSubSchema], default: [] },
     ProductVariations: { type: [variationSubSchema], default: [] },
+    vendorId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+      index: true,
+    },
+    cityId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "City",
+      default: null,
+      index: true,
+    },
+    isActive: { type: Boolean, default: true },
+    unit: { type: String, trim: true, default: "piece" },
+    lowStockThreshold: { type: Number, default: 10, min: 0 },
+    discountConfig: {
+      type: new mongoose.Schema(
+        {
+          discountType: {
+            type: String,
+            enum: ["percentage", "fixed"],
+            default: "percentage",
+          },
+          discountValue: { type: Number, default: 0, min: 0 },
+          startDate: { type: Date, default: null },
+          endDate: { type: Date, default: null },
+          isActive: { type: Boolean, default: false },
+        },
+        { _id: false }
+      ),
+      default: null,
+    },
   },
   {
     timestamps: true,
     toJSON: {
       transform(_doc, ret) {
         ret.id = String(ret._id);
+        if (ret.vendorId) ret.vendorId = String(ret.vendorId);
+        if (ret.cityId) ret.cityId = String(ret.cityId);
         delete ret.__v;
         return ret;
       },
@@ -73,6 +108,7 @@ const productSchema = new mongoose.Schema(
 productSchema.index({ Title: "text", Description: "text" });
 productSchema.index({ IsFeatured: 1 });
 productSchema.index({ CategoryId: 1 });
+productSchema.index({ vendorId: 1, cityId: 1 });
 
 const Product = mongoose.model("Product", productSchema);
 

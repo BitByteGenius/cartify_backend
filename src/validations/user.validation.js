@@ -36,3 +36,15 @@ export const validateProfileUpdate = (req) => {
   }
   return [];
 };
+
+export const validateVendorChangePassword = (req) => {
+  const body = req.body || {};
+  const errors = [];
+  if (typeof body.currentPassword !== "string" || !body.currentPassword) {
+    errors.push("Current password is required");
+  }
+  if (typeof body.newPassword !== "string" || body.newPassword.length < 6) {
+    errors.push("New password must be at least 6 characters");
+  }
+  return errors;
+};

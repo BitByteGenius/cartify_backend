@@ -28,7 +28,10 @@ export const protect = asyncHandler(async (req, res, next) => {
     throw new ApiError(HTTP_STATUS.UNAUTHORIZED, "Invalid or expired token");
   }
 
-  const user = await User.findById(decoded.id);
+  const user = await User.findById(decoded.id).populate(
+    "assignedCity",
+    "name state country code isActive vendorId"
+  );
 
   if (!user) {
     throw new ApiError(HTTP_STATUS.UNAUTHORIZED, "User no longer exists");
@@ -54,4 +57,65 @@ export const authorize = (...roles) => {
     }
     return next();
   };
+};
+
+export const requireVendorCity = (req, _res, next) => {
+  if (!req.user || req.user.role !== "vendor") {
+    return next(
+      new ApiError(
+        HTTP_STATUS.FORBIDDEN,
+        "Access denied. Vendor account required."
+      )
+    );
+  }
+
+  const accountStatus = req.user.vendorProfile?.accountStatus || "active";
+  if (accountStatus === "suspended") {
+    return next(
+      new ApiError(
+        HTTP_STATUS.FORBIDDEN,
+        "Your vendor account is suspended. Please contact Super Admin."
+      )
+    );
+  }
+  if (accountStatus === "pending") {
+    return next(
+      new ApiError(
+        HTTP_STATUS.FORBIDDEN,
+        "Your vendor account is pending Super Admin approval."
+      )
+    );
+  }
+
+  const city = req.user.assignedCity;
+  if (!city || !city._id) {
+    return next(
+      new ApiError(
+        HTTP_STATUS.FORBIDDEN,
+        "No city assigned to this vendor. Please contact Super Admin."
+      )
+    );
+  }
+
+  if (city.isActive === false) {
+    return next(
+      new ApiError(
+        HTTP_STATUS.FORBIDDEN,
+        "Your assigned city is currently inactive. Please contact Super Admin."
+      )
+    );
+  }
+
+  if (city.vendorId && String(city.vendorId) !== String(req.user._id)) {
+    return next(
+      new ApiError(
+        HTTP_STATUS.FORBIDDEN,
+        "City vendor assignment mismatch. Please contact Super Admin."
+      )
+    );
+  }
+
+  req.vendor = req.user;
+  req.cityId = city._id;
+  return next();
 };

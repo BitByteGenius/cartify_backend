@@ -37,6 +37,33 @@ export const validateLogin = (req) => {
   return errors;
 };
 
+export const validateVendorLogin = (req) => {
+  const body = req.body || {};
+  const errors = [];
+  const rawIdentifier = body.identifier ?? body.email ?? body.phoneNumber;
+
+  if (!isNonEmptyString(rawIdentifier)) {
+    errors.push("Email or mobile number is required");
+  } else {
+    const trimmed = rawIdentifier.trim();
+    const looksLikeEmail = trimmed.includes("@");
+    if (looksLikeEmail && !isValidEmail(trimmed)) {
+      errors.push("Valid email is required");
+    } else if (!looksLikeEmail) {
+      const digits = trimmed.replace(/\D/g, "");
+      if (digits.length < 10 || digits.length > 15) {
+        errors.push("Valid email or mobile number is required");
+      }
+    }
+  }
+
+  if (!isNonEmptyString(body.password)) {
+    errors.push("Password is required");
+  }
+
+  return errors;
+};
+
 export const validateEmailOnly = (req) => {
   const body = req.body || {};
   if (!isValidEmail(body.email)) {

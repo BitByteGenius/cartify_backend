@@ -12,6 +12,7 @@ import { sendSuccess } from "../utils/apiResponse.js";
 import { sendEmail } from "../services/email.service.js";
 import { recordAuditLog } from "../services/audit.service.js";
 import { getAdminVendorDashboardData } from "../services/adminVendor.service.js";
+import { revokeAllUserSessions } from "../services/tokenSession.service.js";
 
 const getScopedCityIdsForAdmin = (adminUser) => {
   const adminRole = adminUser?.adminProfile?.adminRole || "super_admin";
@@ -506,10 +507,10 @@ export const updateAdminVendorStatus = asyncHandler(async (req, res) => {
     !vendor.isActive ||
     vendor.vendorProfile.accountStatus === "suspended"
   ) {
-    await AuthSession.updateMany(
-      { userId: vendor._id, status: "active" },
-      { $set: { status: "revoked", revokedAt: new Date() } }
-    );
+    await revokeAllUserSessions(vendor._id, {
+      reason: "Vendor status suspended or disabled by Admin",
+      bumpTokenVersion: true,
+    });
   }
 
   const updated = {
@@ -649,12 +650,15 @@ export const resetAdminVendorPassword = asyncHandler(async (req, res) => {
   assertVendorCityAccess(req.user, vendor.assignedCity);
 
   vendor.password = String(req.body.password);
+  vendor.failedLoginAttempts = 0;
+  vendor.lockUntil = null;
+  vendor.tokenVersion = Number(vendor.tokenVersion || 0) + 1;
   await vendor.save();
 
-  await AuthSession.updateMany(
-    { userId: vendor._id, status: "active" },
-    { $set: { status: "revoked", revokedAt: new Date() } }
-  );
+  await revokeAllUserSessions(vendor._id, {
+    reason: "Vendor password reset by Admin",
+    bumpTokenVersion: false,
+  });
 
   await recordAuditLog({
     req,

@@ -1,8 +1,12 @@
 import express from "express";
 import {
   vendorLogin,
+  refreshVendorSession,
   getVendorSession,
   vendorLogout,
+  vendorLogoutAll,
+  getVendorSessions,
+  revokeVendorSession,
 } from "../controllers/vendorAuth.controller.js";
 import { getVendorDashboard } from "../controllers/vendorDashboard.controller.js";
 import {
@@ -66,9 +70,11 @@ import {
 } from "../validations/validate.js";
 import {
   validateEmailOnly,
+  validateRefreshToken,
   validateResetPassword,
   validateVendorLogin,
 } from "../validations/auth.validation.js";
+import { authEndpointLimiter } from "../middleware/security.middleware.js";
 import {
   validateProductStatusToggle,
   validateStockAdjustment,
@@ -83,7 +89,18 @@ import { validateVendorChangePassword } from "../validations/user.validation.js"
 const router = express.Router();
 
 // Vendor Authentication
-router.post("/auth/login", validateRequest(validateVendorLogin), vendorLogin);
+router.post(
+  "/auth/login",
+  authEndpointLimiter,
+  validateRequest(validateVendorLogin),
+  vendorLogin
+);
+router.post(
+  "/auth/refresh",
+  authEndpointLimiter,
+  validateRequest(validateRefreshToken),
+  refreshVendorSession
+);
 router.get(
   "/auth/me",
   protect,
@@ -92,18 +109,30 @@ router.get(
   getVendorSession
 );
 router.post("/auth/logout", protect, authorize("vendor"), vendorLogout);
+router.post("/auth/logout-all", protect, authorize("vendor"), vendorLogoutAll);
+router.get("/auth/sessions", protect, authorize("vendor"), getVendorSessions);
+router.delete(
+  "/auth/sessions/:sessionId",
+  protect,
+  authorize("vendor"),
+  validateObjectIdParam("sessionId"),
+  revokeVendorSession
+);
 router.post(
   "/auth/forgot-password",
+  authEndpointLimiter,
   validateRequest(validateEmailOnly),
   forgotPassword
 );
 router.patch(
   "/auth/reset-password/:token",
+  authEndpointLimiter,
   validateRequest(validateResetPassword),
   resetPassword
 );
 router.post(
   "/auth/reset-password",
+  authEndpointLimiter,
   validateRequest(validateResetPassword),
   resetPassword
 );

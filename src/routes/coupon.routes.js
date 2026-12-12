@@ -7,7 +7,11 @@ import {
   deleteCoupon,
   validateCouponOffer,
 } from "../controllers/coupon.controller.js";
-import { authorize, protect } from "../middleware/auth.middleware.js";
+import {
+  authorize,
+  protect,
+  requirePermission,
+} from "../middleware/auth.middleware.js";
 import {
   validateObjectIdParam,
   validateRequest,
@@ -23,6 +27,7 @@ router.post(
   "/",
   protect,
   authorize("admin"),
+  requirePermission("create"),
   validateRequest(validateCoupon),
   createCoupon
 );
@@ -30,6 +35,7 @@ router.put(
   "/:id",
   protect,
   authorize("admin"),
+  requirePermission("edit"),
   validateObjectIdParam("id"),
   updateCoupon
 );
@@ -37,6 +43,7 @@ router.delete(
   "/:id",
   protect,
   authorize("admin"),
+  requirePermission("delete"),
   validateObjectIdParam("id"),
   deleteCoupon
 );

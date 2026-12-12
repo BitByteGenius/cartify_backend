@@ -114,3 +114,14 @@ export const validateAdminTwoFactorVerify = (req) => {
 
   return errors;
 };
+
+export const validateRefreshToken = (req) => {
+  const body = req.body || {};
+  const errors = [];
+
+  if (!isNonEmptyString(body.refreshToken)) {
+    errors.push("Refresh token is required");
+  }
+
+  return errors;
+};

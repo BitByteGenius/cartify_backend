@@ -6,7 +6,11 @@ import {
   updateCategory,
   deleteCategory,
 } from "../controllers/category.controller.js";
-import { authorize, protect } from "../middleware/auth.middleware.js";
+import {
+  authorize,
+  protect,
+  requirePermission,
+} from "../middleware/auth.middleware.js";
 import {
   validateObjectIdParam,
   validateRequest,
@@ -21,6 +25,7 @@ router.post(
   "/",
   protect,
   authorize("admin"),
+  requirePermission("create"),
   validateRequest(validateCategory),
   createCategory
 );
@@ -28,6 +33,7 @@ router.put(
   "/:id",
   protect,
   authorize("admin"),
+  requirePermission("edit"),
   validateObjectIdParam("id"),
   updateCategory
 );
@@ -35,6 +41,7 @@ router.delete(
   "/:id",
   protect,
   authorize("admin"),
+  requirePermission("delete"),
   validateObjectIdParam("id"),
   deleteCategory
 );

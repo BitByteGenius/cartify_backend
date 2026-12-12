@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import bcrypt from "bcryptjs";
 import addressSchema from "./address.model.js";
+import env from "../config/env.js";
 
 // ======================================================
 // USER SCHEMA
@@ -329,6 +330,37 @@ const userSchema = new mongoose.Schema(
       type: Date,
       select: false,
     },
+
+    // ======================================================
+    // SECURITY, SESSION VERSIONING & BRUTE-FORCE LOCKOUT
+    // ======================================================
+    tokenVersion: {
+      type: Number,
+      default: 0,
+    },
+
+    passwordChangedAt: {
+      type: Date,
+      default: null,
+    },
+
+    failedLoginAttempts: {
+      type: Number,
+      default: 0,
+      select: false,
+    },
+
+    lockUntil: {
+      type: Date,
+      default: null,
+      select: false,
+    },
+
+    lastFailedLoginAt: {
+      type: Date,
+      default: null,
+      select: false,
+    },
   },
 
   // Automatically adds:
@@ -347,7 +379,8 @@ const userSchema = new mongoose.Schema(
 userSchema.pre("save", async function () {
   if (!this.isModified("password")) return;
 
-  this.password = await bcrypt.hash(this.password, 12);
+  this.password = await bcrypt.hash(this.password, env.bcryptSaltRounds);
+  this.passwordChangedAt = new Date();
 });
 
 // ======================================================
@@ -357,6 +390,51 @@ userSchema.pre("save", async function () {
 
 userSchema.methods.comparePassword = async function (enteredPassword) {
   return bcrypt.compare(enteredPassword, this.password);
+};
+
+userSchema.methods.isAccountLocked = function () {
+  return Boolean(
+    this.lockUntil && new Date(this.lockUntil).getTime() > Date.now()
+  );
+};
+
+userSchema.methods.registerFailedLogin = async function () {
+  const now = Date.now();
+  const lockExpired =
+    this.lockUntil && new Date(this.lockUntil).getTime() <= now;
+  const attempts = lockExpired ? 1 : Number(this.failedLoginAttempts || 0) + 1;
+
+  this.failedLoginAttempts = attempts;
+  this.lastFailedLoginAt = new Date(now);
+  this.lockUntil =
+    attempts >= env.maxFailedLoginAttempts
+      ? new Date(now + env.accountLockMinutes * 60 * 1000)
+      : null;
+
+  if (typeof this.save === "function") {
+    await this.save();
+  }
+  return {
+    failedLoginAttempts: this.failedLoginAttempts,
+    lockUntil: this.lockUntil,
+    isLocked: Boolean(this.lockUntil),
+  };
+};
+
+userSchema.methods.resetFailedLogins = async function () {
+  if (
+    !this.failedLoginAttempts &&
+    !this.lockUntil &&
+    !this.lastFailedLoginAt
+  ) {
+    return;
+  }
+  this.failedLoginAttempts = 0;
+  this.lockUntil = null;
+  this.lastFailedLoginAt = null;
+  if (typeof this.save === "function") {
+    await this.save();
+  }
 };
 
 userSchema.index({ role: 1, assignedCity: 1 });

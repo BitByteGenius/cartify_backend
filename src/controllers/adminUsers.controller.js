@@ -10,6 +10,7 @@ import AuthSession from "../models/authSession.model.js";
 import City from "../models/city.model.js";
 import User from "../models/user.model.js";
 import { recordAuditLog } from "../services/audit.service.js";
+import { revokeAllUserSessions } from "../services/tokenSession.service.js";
 import ApiError from "../utils/apiError.js";
 import { sendSuccess } from "../utils/apiResponse.js";
 import asyncHandler from "../utils/asyncHandler.js";
@@ -270,10 +271,10 @@ export const updateAdminUser = asyncHandler(async (req, res) => {
   await target.save();
 
   if (!target.isActive) {
-    await AuthSession.updateMany(
-      { userId: target._id, isRevoked: false },
-      { $set: { isRevoked: true, revokedAt: new Date() } }
-    );
+    await revokeAllUserSessions(target._id, {
+      reason: "Admin account deactivated",
+      bumpTokenVersion: true,
+    });
   }
 
   await recordAuditLog({
@@ -333,10 +334,10 @@ export const toggleAdminUserStatus = asyncHandler(async (req, res) => {
   await target.save();
 
   if (!nextActive) {
-    await AuthSession.updateMany(
-      { userId: target._id, isRevoked: false },
-      { $set: { isRevoked: true, revokedAt: new Date() } }
-    );
+    await revokeAllUserSessions(target._id, {
+      reason: "Admin account deactivated",
+      bumpTokenVersion: true,
+    });
   }
 
   await recordAuditLog({

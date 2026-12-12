@@ -10,7 +10,7 @@ const authSessionSchema = new mongoose.Schema(
     },
     role: {
       type: String,
-      enum: ["user", "vendor", "admin"],
+      enum: ["user", "vendor", "admin", "rider"],
       required: true,
     },
     jti: {
@@ -18,6 +18,29 @@ const authSessionSchema = new mongoose.Schema(
       required: true,
       unique: true,
       trim: true,
+    },
+    tokenFamily: {
+      type: String,
+      index: true,
+    },
+    refreshTokenHash: {
+      type: String,
+      default: null,
+      select: false,
+    },
+    previousRefreshTokenHash: {
+      type: String,
+      default: null,
+      select: false,
+    },
+    refreshExpiresAt: {
+      type: Date,
+      default: null,
+      index: true,
+    },
+    rotationCount: {
+      type: Number,
+      default: 0,
     },
     status: {
       type: String,
@@ -65,6 +88,8 @@ const authSessionSchema = new mongoose.Schema(
         ret.id = String(ret._id);
         ret.userId = String(ret.userId);
         delete ret.__v;
+        delete ret.refreshTokenHash;
+        delete ret.previousRefreshTokenHash;
         return ret;
       },
     },

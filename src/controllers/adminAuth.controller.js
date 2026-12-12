@@ -8,10 +8,15 @@ import { resolveEffectivePermissions } from "../constants/permissions.js";
 import ApiError from "../utils/apiError.js";
 import asyncHandler from "../utils/asyncHandler.js";
 import { sendSuccess } from "../utils/apiResponse.js";
-import generateToken from "../utils/generateToken.js";
 import { generateRandomToken, hashToken } from "../utils/generateRandomToken.js";
 import { sendEmail } from "../services/email.service.js";
 import { extractClientMeta, recordAuditLog } from "../services/audit.service.js";
+import {
+  issueAuthSession,
+  revokeAllUserSessions,
+  revokeSingleSession,
+  rotateRefreshSession,
+} from "../services/tokenSession.service.js";
 
 const parseDeviceLabel = (userAgent = "") => {
   const ua = String(userAgent);
@@ -25,23 +30,10 @@ const parseDeviceLabel = (userAgent = "") => {
 };
 
 const issueAdminSession = async ({ user, req }) => {
-  const jti = crypto.randomUUID();
   const { ipAddress, userAgent } = extractClientMeta(req);
   const deviceLabel = String(
     req.body?.deviceLabel || parseDeviceLabel(userAgent)
   ).trim();
-
-  const session = await AuthSession.create({
-    userId: user._id,
-    role: "admin",
-    jti,
-    status: "active",
-    ipAddress,
-    userAgent,
-    deviceLabel,
-    loginAt: new Date(),
-    lastSeenAt: new Date(),
-  });
 
   if (!user.adminProfile) {
     user.adminProfile = {
@@ -56,18 +48,18 @@ const issueAdminSession = async ({ user, req }) => {
   }
   await user.save();
 
-  const token = generateToken(user._id, {
-    jti,
-    role: "admin",
-    adminRole: user.adminProfile?.adminRole || "super_admin",
-  });
+  const authTokens = await issueAuthSession({ user, req, role: "admin" });
+  if (deviceLabel && authTokens.session) {
+    authTokens.session.deviceLabel = deviceLabel;
+    await authTokens.session.save().catch(() => {});
+  }
 
   await recordAuditLog({
     req,
     admin: user,
     action: "ADMIN_LOGIN",
     entityType: "auth_session",
-    entityId: session._id,
+    entityId: authTokens.session._id,
     updatedValue: {
       ipAddress,
       deviceLabel,
@@ -78,7 +70,14 @@ const issueAdminSession = async ({ user, req }) => {
   const safeUser = user.toSafeJSON();
   safeUser.effectivePermissions = resolveEffectivePermissions(user);
 
-  return { token, user: safeUser, session };
+  return {
+    token: authTokens.token,
+    accessToken: authTokens.accessToken,
+    refreshToken: authTokens.refreshToken,
+    expiresIn: authTokens.expiresIn,
+    user: safeUser,
+    session: authTokens.session,
+  };
 };
 
 // POST /api/admin/auth/login
@@ -88,7 +87,7 @@ export const adminLogin = asyncHandler(async (req, res) => {
   const { ipAddress, userAgent } = extractClientMeta(req);
 
   const user = await User.findOne({ email }).select(
-    "+password +adminProfile.twoFactorCodeHash +adminProfile.twoFactorCodeExpires"
+    "+password +failedLoginAttempts +lockUntil +lastFailedLoginAt +adminProfile.twoFactorCodeHash +adminProfile.twoFactorCodeExpires"
   );
 
   if (!user) {
@@ -112,8 +111,17 @@ export const adminLogin = asyncHandler(async (req, res) => {
     );
   }
 
+  if (user.isAccountLocked()) {
+    throw new ApiError(
+      423,
+      "Administrator account temporarily locked due to repeated failed attempts. Please try again later.",
+      "ACCOUNT_LOCKED"
+    );
+  }
+
   const isMatch = await user.comparePassword(password);
   if (!isMatch) {
+    const attemptState = await user.registerFailedLogin();
     await AuthSession.create({
       userId: user._id,
       role: "admin",
@@ -122,8 +130,17 @@ export const adminLogin = asyncHandler(async (req, res) => {
       ipAddress,
       userAgent,
       deviceLabel: parseDeviceLabel(userAgent),
-      failureReason: "Invalid password",
+      failureReason: attemptState.isLocked
+        ? "Account temporarily locked after failed attempts"
+        : "Invalid password",
     }).catch(() => {});
+    if (attemptState.isLocked) {
+      throw new ApiError(
+        423,
+        "Administrator account temporarily locked due to repeated failed attempts. Please try again later.",
+        "ACCOUNT_LOCKED"
+      );
+    }
     throw new ApiError(HTTP_STATUS.UNAUTHORIZED, "Invalid email or password");
   }
 
@@ -135,6 +152,8 @@ export const adminLogin = asyncHandler(async (req, res) => {
         : "Your administrator account is deactivated."
     );
   }
+
+  await user.resetFailedLogins();
 
   if (user.adminProfile?.twoFactorEnabled) {
     const code = String(crypto.randomInt(100000, 999999));
@@ -174,7 +193,14 @@ export const adminLogin = asyncHandler(async (req, res) => {
     });
   }
 
-  const { token, user: safeUser, session } = await issueAdminSession({ user, req });
+  const {
+    token,
+    accessToken,
+    refreshToken,
+    expiresIn,
+    user: safeUser,
+    session,
+  } = await issueAdminSession({ user, req });
 
   return sendSuccess(res, {
     statusCode: HTTP_STATUS.OK,
@@ -182,6 +208,9 @@ export const adminLogin = asyncHandler(async (req, res) => {
     data: {
       requiresTwoFactor: false,
       token,
+      accessToken,
+      refreshToken,
+      expiresIn,
       user: safeUser,
       session,
     },
@@ -229,7 +258,14 @@ export const verifyAdminTwoFactorLogin = asyncHandler(async (req, res) => {
 
   user.adminProfile.twoFactorCodeHash = "";
   user.adminProfile.twoFactorCodeExpires = null;
-  const { token, user: safeUser, session } = await issueAdminSession({ user, req });
+  const {
+    token,
+    accessToken,
+    refreshToken,
+    expiresIn,
+    user: safeUser,
+    session,
+  } = await issueAdminSession({ user, req });
 
   return sendSuccess(res, {
     statusCode: HTTP_STATUS.OK,
@@ -237,8 +273,35 @@ export const verifyAdminTwoFactorLogin = asyncHandler(async (req, res) => {
     data: {
       requiresTwoFactor: false,
       token,
+      accessToken,
+      refreshToken,
+      expiresIn,
       user: safeUser,
       session,
+    },
+  });
+});
+
+// POST /api/admin/auth/refresh
+export const refreshAdminSession = asyncHandler(async (req, res) => {
+  const result = await rotateRefreshSession({
+    refreshToken: req.body?.refreshToken,
+    expectedRoles: ["admin"],
+    req,
+  });
+
+  const safeUser = result.user.toSafeJSON();
+  safeUser.effectivePermissions = resolveEffectivePermissions(result.user);
+
+  return sendSuccess(res, {
+    statusCode: HTTP_STATUS.OK,
+    message: "Admin session refreshed",
+    data: {
+      token: result.token,
+      accessToken: result.accessToken,
+      refreshToken: result.refreshToken,
+      expiresIn: result.expiresIn,
+      user: safeUser,
     },
   });
 });
@@ -260,10 +323,13 @@ export const getAdminSession = asyncHandler(async (req, res) => {
 
 // POST /api/admin/auth/logout
 export const adminLogout = asyncHandler(async (req, res) => {
-  if (req.session) {
-    req.session.status = "revoked";
-    req.session.revokedAt = new Date();
-    await req.session.save();
+  const jti = req.authTokenClaims?.jti || req.session?.jti;
+  if (jti) {
+    await revokeSingleSession({
+      userId: req.user._id,
+      jti,
+      reason: "Admin logout",
+    });
   }
 
   await recordAuditLog({
@@ -277,6 +343,27 @@ export const adminLogout = asyncHandler(async (req, res) => {
   return sendSuccess(res, {
     statusCode: HTTP_STATUS.OK,
     message: "Admin logout successful",
+  });
+});
+
+// POST /api/admin/auth/logout-all
+export const adminLogoutAll = asyncHandler(async (req, res) => {
+  await revokeAllUserSessions(req.user._id, {
+    reason: "Admin logged out from all sessions",
+    bumpTokenVersion: true,
+  });
+
+  await recordAuditLog({
+    req,
+    action: "ADMIN_LOGOUT_ALL",
+    entityType: "auth_session",
+    entityId: req.user._id,
+  });
+
+  res.clearCookie("token");
+  return sendSuccess(res, {
+    statusCode: HTTP_STATUS.OK,
+    message: "All administrator sessions revoked",
   });
 });
 
@@ -337,12 +424,15 @@ export const adminResetPassword = asyncHandler(async (req, res) => {
   user.password = password;
   user.passwordResetToken = undefined;
   user.passwordResetExpires = undefined;
+  user.failedLoginAttempts = 0;
+  user.lockUntil = null;
+  user.tokenVersion = Number(user.tokenVersion || 0) + 1;
   await user.save();
 
-  await AuthSession.updateMany(
-    { userId: user._id, status: "active" },
-    { $set: { status: "revoked", revokedAt: new Date() } }
-  );
+  await revokeAllUserSessions(user._id, {
+    reason: "Admin password reset",
+    bumpTokenVersion: false,
+  });
 
   await recordAuditLog({
     req,
@@ -378,11 +468,12 @@ export const adminChangePassword = asyncHandler(async (req, res) => {
   user.password = newPassword;
   await user.save();
 
-  if (revokeOtherSessions && req.session) {
-    await AuthSession.updateMany(
-      { userId: user._id, status: "active", _id: { $ne: req.session._id } },
-      { $set: { status: "revoked", revokedAt: new Date() } }
-    );
+  if (revokeOtherSessions) {
+    await revokeAllUserSessions(user._id, {
+      exceptJti: req.session?.jti || null,
+      reason: "Admin changed password",
+      bumpTokenVersion: !req.session?.jti,
+    });
   }
 
   await recordAuditLog({

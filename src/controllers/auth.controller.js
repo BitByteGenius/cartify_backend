@@ -1,10 +1,16 @@
 import User from "../models/user.model.js";
+import AuthSession from "../models/authSession.model.js";
 import env from "../config/env.js";
 import { HTTP_STATUS } from "../constants/httpStatus.js";
 import ApiError from "../utils/apiError.js";
 import asyncHandler from "../utils/asyncHandler.js";
 import { sendSuccess } from "../utils/apiResponse.js";
-import generateToken from "../utils/generateToken.js";
+import {
+  issueAuthSession,
+  revokeAllUserSessions,
+  revokeSingleSession,
+  rotateRefreshSession,
+} from "../services/tokenSession.service.js";
 import {
   generateRandomToken,
   hashToken,
@@ -56,6 +62,7 @@ export const registerUser = asyncHandler(async (req, res) => {
     username: username.trim(),
     email: email.trim(),
     password,
+    role: "user",
     phoneNumber: phoneNumber ? String(phoneNumber).trim() : "",
     emailVerificationToken: hashedToken,
     emailVerificationExpires: Date.now() + 10 * 60 * 1000,
@@ -69,7 +76,7 @@ export const registerUser = asyncHandler(async (req, res) => {
     console.warn("Verification email delivery failed:", err.message);
   }
 
-  const token = generateToken(user._id);
+  const authTokens = await issueAuthSession({ user, req, role: "user" });
 
   return sendSuccess(res, {
     statusCode: HTTP_STATUS.CREATED,
@@ -77,7 +84,10 @@ export const registerUser = asyncHandler(async (req, res) => {
       ? "Registration successful. Verification email sent."
       : "Registration successful, but verification email could not be sent right now.",
     data: {
-      token,
+      token: authTokens.token,
+      accessToken: authTokens.accessToken,
+      refreshToken: authTokens.refreshToken,
+      expiresIn: authTokens.expiresIn,
       emailSent,
       user: user.toSafeJSON(),
     },
@@ -90,16 +100,46 @@ export const loginUser = asyncHandler(async (req, res) => {
 
   const user = await User.findOne({
     email: email.toLowerCase().trim(),
-  }).select("+password");
+  }).select("+password +failedLoginAttempts +lockUntil +lastFailedLoginAt");
 
   if (!user) {
     throw new ApiError(HTTP_STATUS.UNAUTHORIZED, "Invalid email or password");
   }
 
-  if (!user.isActive) {
+  if (user.role !== "user") {
     throw new ApiError(
       HTTP_STATUS.FORBIDDEN,
-      "Your account has been deactivated"
+      "Please sign in using your dedicated Vendor or Admin portal."
+    );
+  }
+
+  if (user.isAccountLocked()) {
+    throw new ApiError(
+      423,
+      "Account temporarily locked due to multiple failed login attempts. Please try again later.",
+      "ACCOUNT_LOCKED"
+    );
+  }
+
+  const isPasswordCorrect = await user.comparePassword(password);
+  if (!isPasswordCorrect) {
+    const attemptState = await user.registerFailedLogin();
+    if (attemptState.isLocked) {
+      throw new ApiError(
+        423,
+        "Account temporarily locked due to multiple failed login attempts. Please try again later.",
+        "ACCOUNT_LOCKED"
+      );
+    }
+    throw new ApiError(HTTP_STATUS.UNAUTHORIZED, "Invalid email or password");
+  }
+
+  if (!user.isActive || user.isBlocked) {
+    throw new ApiError(
+      HTTP_STATUS.FORBIDDEN,
+      user.isBlocked
+        ? "Your account has been blocked. Please contact support."
+        : "Your account has been deactivated"
     );
   }
 
@@ -111,20 +151,115 @@ export const loginUser = asyncHandler(async (req, res) => {
     );
   }
 
-  const isPasswordCorrect = await user.comparePassword(password);
-  if (!isPasswordCorrect) {
-    throw new ApiError(HTTP_STATUS.UNAUTHORIZED, "Invalid email or password");
-  }
+  await user.resetFailedLogins();
 
-  const token = generateToken(user._id);
+  const authTokens = await issueAuthSession({ user, req, role: "user" });
 
   return sendSuccess(res, {
     statusCode: HTTP_STATUS.OK,
     message: "Login successful",
     data: {
-      token,
+      token: authTokens.token,
+      accessToken: authTokens.accessToken,
+      refreshToken: authTokens.refreshToken,
+      expiresIn: authTokens.expiresIn,
       user: user.toSafeJSON(),
     },
+  });
+});
+
+// POST /api/auth/refresh
+export const refreshCustomerSession = asyncHandler(async (req, res) => {
+  const result = await rotateRefreshSession({
+    refreshToken: req.body?.refreshToken,
+    expectedRoles: ["user"],
+    req,
+  });
+
+  return sendSuccess(res, {
+    statusCode: HTTP_STATUS.OK,
+    message: "Session refreshed successfully",
+    data: {
+      token: result.token,
+      accessToken: result.accessToken,
+      refreshToken: result.refreshToken,
+      expiresIn: result.expiresIn,
+      user: result.user.toSafeJSON(),
+    },
+  });
+});
+
+// POST /api/auth/logout
+export const customerLogout = asyncHandler(async (req, res) => {
+  const jti = req.authTokenClaims?.jti || req.session?.jti;
+  if (jti) {
+    await revokeSingleSession({
+      userId: req.user._id,
+      jti,
+      reason: "Customer logout",
+    });
+  }
+  res.clearCookie("token");
+  return sendSuccess(res, {
+    statusCode: HTTP_STATUS.OK,
+    message: "Logout successful",
+  });
+});
+
+// POST /api/auth/logout-all
+export const customerLogoutAll = asyncHandler(async (req, res) => {
+  await revokeAllUserSessions(req.user._id, {
+    reason: "Customer logged out from all devices",
+    bumpTokenVersion: true,
+  });
+  res.clearCookie("token");
+  return sendSuccess(res, {
+    statusCode: HTTP_STATUS.OK,
+    message: "Signed out of all devices successfully",
+  });
+});
+
+// GET /api/auth/sessions
+export const getCustomerSessions = asyncHandler(async (req, res) => {
+  const sessions = await AuthSession.find({
+    userId: req.user._id,
+    role: "user",
+    status: "active",
+  })
+    .sort({ lastSeenAt: -1 })
+    .limit(20);
+
+  return sendSuccess(res, {
+    statusCode: HTTP_STATUS.OK,
+    message: "Active sessions fetched",
+    data: {
+      sessions,
+      currentSessionId: req.session ? String(req.session._id) : null,
+    },
+  });
+});
+
+// DELETE /api/auth/sessions/:sessionId
+export const revokeCustomerSession = asyncHandler(async (req, res) => {
+  const session = await AuthSession.findOne({
+    _id: req.params.sessionId,
+    userId: req.user._id,
+    role: "user",
+  });
+
+  if (!session) {
+    throw new ApiError(HTTP_STATUS.NOT_FOUND, "Session not found");
+  }
+
+  session.status = "revoked";
+  session.revokedAt = new Date();
+  session.refreshTokenHash = null;
+  session.failureReason = "Revoked by user";
+  await session.save();
+
+  return sendSuccess(res, {
+    statusCode: HTTP_STATUS.OK,
+    message: "Session revoked successfully",
   });
 });
 
@@ -265,7 +400,15 @@ export const resetPassword = asyncHandler(async (req, res) => {
   user.password = password;
   user.passwordResetToken = undefined;
   user.passwordResetExpires = undefined;
+  user.failedLoginAttempts = 0;
+  user.lockUntil = null;
+  user.tokenVersion = Number(user.tokenVersion || 0) + 1;
   await user.save();
+
+  await revokeAllUserSessions(user._id, {
+    reason: "Password reset",
+    bumpTokenVersion: false,
+  });
 
   return sendSuccess(res, {
     statusCode: HTTP_STATUS.OK,

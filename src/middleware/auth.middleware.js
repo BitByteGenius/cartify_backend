@@ -1,42 +1,25 @@
-import jwt from "jsonwebtoken";
 import User from "../models/user.model.js";
 import AuthSession from "../models/authSession.model.js";
-import env from "../config/env.js";
 import ApiError from "../utils/apiError.js";
 import asyncHandler from "../utils/asyncHandler.js";
 import { HTTP_STATUS } from "../constants/httpStatus.js";
 import { hasAdminPermission } from "../constants/permissions.js";
-
-const rateBuckets = new Map();
+import { verifyAccessToken } from "../utils/generateToken.js";
+import { createSecurityRateLimiter } from "./security.middleware.js";
 
 export const createRateLimiter = ({
   windowMs = 15 * 60 * 1000,
   maxRequests = 30,
-} = {}) => {
-  return (req, _res, next) => {
-    if (env.nodeEnv === "test") return next();
-    const key = `${req.ip || "unknown"}:${req.baseUrl}:${req.path}`;
-    const now = Date.now();
-    const entry = rateBuckets.get(key);
-    if (!entry || now > entry.resetAt) {
-      rateBuckets.set(key, { count: 1, resetAt: now + windowMs });
-      return next();
-    }
-    entry.count += 1;
-    if (entry.count > maxRequests) {
-      return next(
-        new ApiError(
-          429,
-          "Too many requests. Please wait a moment and try again.",
-          "RATE_LIMITED"
-        )
-      );
-    }
-    return next();
-  };
-};
+  keyByIdentifier = true,
+} = {}) =>
+  createSecurityRateLimiter({
+    windowMs,
+    max: maxRequests,
+    keyByIdentifier,
+    message: "Too many requests. Please wait a moment and try again.",
+  });
 
-export const protect = asyncHandler(async (req, res, next) => {
+export const protect = asyncHandler(async (req, _res, next) => {
   let token;
 
   if (
@@ -54,13 +37,23 @@ export const protect = asyncHandler(async (req, res, next) => {
 
   let decoded;
   try {
-    decoded = jwt.verify(token, env.jwtSecret);
-  } catch {
+    decoded = verifyAccessToken(token);
+  } catch (error) {
+    if (error?.name === "TokenExpiredError") {
+      throw new ApiError(HTTP_STATUS.UNAUTHORIZED, "Access token expired");
+    }
     throw new ApiError(HTTP_STATUS.UNAUTHORIZED, "Invalid or expired token");
   }
 
+  if (decoded?.type && decoded.type !== "access") {
+    throw new ApiError(HTTP_STATUS.UNAUTHORIZED, "Invalid access token type");
+  }
+
   if (decoded.jti) {
-    const session = await AuthSession.findOne({ jti: decoded.jti });
+    const session = await AuthSession.findOne({
+      jti: decoded.jti,
+      userId: decoded.id,
+    });
     if (!session || session.status !== "active") {
       throw new ApiError(
         HTTP_STATUS.UNAUTHORIZED,
@@ -68,8 +61,14 @@ export const protect = asyncHandler(async (req, res, next) => {
       );
     }
     req.session = session;
-    session.lastSeenAt = new Date();
-    session.save().catch(() => {});
+    const now = Date.now();
+    if (
+      !session.lastSeenAt ||
+      now - new Date(session.lastSeenAt).getTime() > 60 * 1000
+    ) {
+      session.lastSeenAt = new Date(now);
+      session.save().catch(() => {});
+    }
   }
 
   const user = await User.findById(decoded.id).populate(
@@ -79,6 +78,29 @@ export const protect = asyncHandler(async (req, res, next) => {
 
   if (!user) {
     throw new ApiError(HTTP_STATUS.UNAUTHORIZED, "User no longer exists");
+  }
+
+  if (decoded.role && decoded.role !== user.role) {
+    throw new ApiError(HTTP_STATUS.UNAUTHORIZED, "Session role mismatch");
+  }
+
+  if (Number(decoded.tv ?? 0) !== Number(user.tokenVersion ?? 0)) {
+    throw new ApiError(
+      HTTP_STATUS.UNAUTHORIZED,
+      "Session has been invalidated. Please sign in again."
+    );
+  }
+
+  if (
+    !req.session &&
+    user.passwordChangedAt &&
+    decoded.iat &&
+    decoded.iat * 1000 < new Date(user.passwordChangedAt).getTime() - 1000
+  ) {
+    throw new ApiError(
+      HTTP_STATUS.UNAUTHORIZED,
+      "Password was changed recently. Please sign in again."
+    );
   }
 
   if (!user.isActive) {

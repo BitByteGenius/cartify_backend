@@ -9,6 +9,7 @@ import asyncHandler from "../utils/asyncHandler.js";
 import { sendSuccess } from "../utils/apiResponse.js";
 import { recordAuditLog } from "../services/audit.service.js";
 import { computeCustomerMetrics } from "../services/adminCustomer.service.js";
+import { revokeAllUserSessions } from "../services/tokenSession.service.js";
 
 const getScopedCityIdsForAdmin = (adminUser) => {
   const adminRole = adminUser?.adminProfile?.adminRole || "super_admin";
@@ -220,10 +221,10 @@ export const toggleAdminCustomerBlock = asyncHandler(async (req, res) => {
   await customer.save();
 
   if (nextBlocked) {
-    await AuthSession.updateMany(
-      { userId: customer._id, status: "active" },
-      { $set: { status: "revoked", revokedAt: new Date() } }
-    );
+    await revokeAllUserSessions(customer._id, {
+      reason: reason || "Customer blocked by Admin",
+      bumpTokenVersion: true,
+    });
   }
 
   await recordAuditLog({

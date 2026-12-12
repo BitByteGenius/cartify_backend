@@ -4,10 +4,12 @@ import {
   adminForgotPassword,
   adminLogin,
   adminLogout,
+  adminLogoutAll,
   adminResetPassword,
   getAdminLoginHistory,
   getAdminSession,
   getAdminSessions,
+  refreshAdminSession,
   revokeAdminSession,
   toggleAdminTwoFactor,
   verifyAdminTwoFactorLogin,
@@ -22,6 +24,7 @@ import {
   validateAdminTwoFactorVerify,
   validateEmailOnly,
   validateLogin,
+  validateRefreshToken,
   validateResetPassword,
 } from "../validations/auth.validation.js";
 import {
@@ -33,6 +36,12 @@ const router = express.Router();
 const authLimiter = createRateLimiter({ windowMs: 15 * 60 * 1000, maxRequests: 40 });
 
 router.post("/login", authLimiter, validateRequest(validateLogin), adminLogin);
+router.post(
+  "/refresh",
+  authLimiter,
+  validateRequest(validateRefreshToken),
+  refreshAdminSession
+);
 router.post(
   "/2fa/verify-login",
   authLimiter,
@@ -62,6 +71,7 @@ const adminGuard = [protect, authorizeAdmin];
 
 router.get("/me", ...adminGuard, getAdminSession);
 router.post("/logout", ...adminGuard, adminLogout);
+router.post("/logout-all", ...adminGuard, adminLogoutAll);
 router.patch(
   "/change-password",
   ...adminGuard,

@@ -9,6 +9,7 @@ import { HTTP_STATUS } from "../constants/httpStatus.js";
 import ApiError from "../utils/apiError.js";
 import asyncHandler from "../utils/asyncHandler.js";
 import { sendSuccess } from "../utils/apiResponse.js";
+import { revokeAllUserSessions } from "../services/tokenSession.service.js";
 
 const MIME_TO_EXT = {
   "image/jpeg": ".jpg",
@@ -216,6 +217,12 @@ export const changeVendorPassword = asyncHandler(async (req, res) => {
 
   user.password = newPassword;
   await user.save();
+
+  await revokeAllUserSessions(user._id, {
+    exceptJti: req.session?.jti || null,
+    reason: "Vendor changed password",
+    bumpTokenVersion: !req.session?.jti,
+  });
 
   return sendSuccess(res, {
     statusCode: HTTP_STATUS.OK,

@@ -27,7 +27,7 @@ const settlementSchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: ["pending", "processing", "paid", "failed"],
+      enum: ["pending", "approved", "processing", "paid", "failed"],
       default: "paid",
     },
     paymentMethod: {
@@ -53,6 +53,29 @@ const settlementSchema = new mongoose.Schema(
       type: String,
       default: "",
       trim: true,
+    },
+    createdBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+    approvedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+    approvedAt: {
+      type: Date,
+      default: null,
+    },
+    paidBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+    paidAt: {
+      type: Date,
+      default: null,
     },
   },
   {

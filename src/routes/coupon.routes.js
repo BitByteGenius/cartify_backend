@@ -5,6 +5,7 @@ import {
   createCoupon,
   updateCoupon,
   deleteCoupon,
+  validateCouponOffer,
 } from "../controllers/coupon.controller.js";
 import { authorize, protect } from "../middleware/auth.middleware.js";
 import {
@@ -16,6 +17,7 @@ import { validateCoupon } from "../validations/shop.validation.js";
 const router = express.Router();
 
 router.get("/", getCoupons);
+router.post("/validate", validateCouponOffer);
 router.get("/:code", getCouponByCode);
 router.post(
   "/",

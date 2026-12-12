@@ -1,3 +1,4 @@
+import mongoose from "mongoose";
 import Product from "../models/product.model.js";
 import { HTTP_STATUS } from "../constants/httpStatus.js";
 import ApiError from "../utils/apiError.js";
@@ -35,9 +36,15 @@ const normalizeProductPayload = (body = {}) => {
 };
 
 export const buildPublicProductFilter = (query = {}) => {
-  const filter = { isActive: { $ne: false } };
+  const filter = {
+    isActive: { $ne: false },
+    approvalStatus: { $nin: ["pending", "rejected"] },
+  };
   const andConditions = [];
 
+  if (query.cityId && mongoose.Types.ObjectId.isValid(String(query.cityId))) {
+    filter.cityId = String(query.cityId).trim();
+  }
   if (query.featured !== undefined) {
     filter.IsFeatured = query.featured === "true" || query.featured === true;
   }

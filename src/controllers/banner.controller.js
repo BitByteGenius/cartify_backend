@@ -1,3 +1,4 @@
+import mongoose from "mongoose";
 import Banner from "../models/banner.model.js";
 import { HTTP_STATUS } from "../constants/httpStatus.js";
 import ApiError from "../utils/apiError.js";
@@ -13,11 +14,38 @@ const normalizeBannerPayload = (body = {}) => ({
 // GET /api/banners
 export const getBanners = asyncHandler(async (req, res) => {
   const filter = {};
+  const andConditions = [];
+  const now = new Date();
+
   if (req.query.active !== undefined) {
     filter.active = req.query.active === "true";
   }
 
-  const banners = await Banner.find(filter).sort({ createdAt: -1 });
+  if (req.query.active === "true" || req.query.cityId) {
+    andConditions.push({
+      $or: [{ startDate: null }, { startDate: { $lte: now } }],
+    });
+    andConditions.push({
+      $or: [{ expiryDate: null }, { expiryDate: { $gte: now } }],
+    });
+  }
+
+  if (req.query.cityId && mongoose.Types.ObjectId.isValid(String(req.query.cityId))) {
+    const cid = new mongoose.Types.ObjectId(String(req.query.cityId));
+    andConditions.push({
+      $or: [{ isGlobal: true }, { cityIds: cid }],
+    });
+  }
+
+  if (andConditions.length > 0) {
+    filter.$and = andConditions;
+  }
+
+  const banners = await Banner.find(filter).sort({
+    priority: -1,
+    displayOrder: 1,
+    createdAt: -1,
+  });
   return sendSuccess(res, {
     statusCode: HTTP_STATUS.OK,
     message: "Banners fetched successfully.",

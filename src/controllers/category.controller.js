@@ -1,3 +1,4 @@
+import mongoose from "mongoose";
 import Category from "../models/category.model.js";
 import { HTTP_STATUS } from "../constants/httpStatus.js";
 import ApiError from "../utils/apiError.js";
@@ -17,8 +18,15 @@ export const getCategories = asyncHandler(async (req, res) => {
     filter.parentId =
       req.query.parentId === "null" ? null : req.query.parentId;
   }
+  if (req.query.cityId && mongoose.Types.ObjectId.isValid(String(req.query.cityId))) {
+    const cid = new mongoose.Types.ObjectId(String(req.query.cityId));
+    filter.$or = [
+      { visibility: { $ne: "selected_cities" } },
+      { cityIds: cid },
+    ];
+  }
 
-  const categories = await Category.find(filter).sort({ name: 1 });
+  const categories = await Category.find(filter).sort({ displayOrder: 1, name: 1 });
   return sendSuccess(res, {
     statusCode: HTTP_STATUS.OK,
     message: "Categories fetched successfully.",

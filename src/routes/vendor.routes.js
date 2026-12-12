@@ -57,6 +57,7 @@ import {
   authorize,
   protect,
   requireVendorCity,
+  requireVendorPermission,
 } from "../middleware/auth.middleware.js";
 import upload from "../middleware/upload.middleware.js";
 import {
@@ -131,6 +132,7 @@ router.get(
   protect,
   authorize("vendor"),
   requireVendorCity,
+  requireVendorPermission("inventoryManagement"),
   getVendorInventory
 );
 router.get(
@@ -138,6 +140,7 @@ router.get(
   protect,
   authorize("vendor"),
   requireVendorCity,
+  requireVendorPermission("inventoryManagement"),
   getVendorStockHistory
 );
 router.get(
@@ -145,6 +148,7 @@ router.get(
   protect,
   authorize("vendor"),
   requireVendorCity,
+  requireVendorPermission("inventoryManagement"),
   validateObjectIdParam("productId"),
   getVendorStockHistory
 );
@@ -153,6 +157,7 @@ router.patch(
   protect,
   authorize("vendor"),
   requireVendorCity,
+  requireVendorPermission("inventoryManagement"),
   validateObjectIdParam("productId"),
   validateRequest(validateStockAdjustment),
   adjustVendorStock
@@ -164,6 +169,7 @@ router.post(
   protect,
   authorize("vendor"),
   requireVendorCity,
+  requireVendorPermission("productManagement"),
   upload.array("images", 5),
   uploadVendorProductImages
 );
@@ -172,6 +178,7 @@ router.get(
   protect,
   authorize("vendor"),
   requireVendorCity,
+  requireVendorPermission("productManagement"),
   getVendorProducts
 );
 router.get(
@@ -179,6 +186,7 @@ router.get(
   protect,
   authorize("vendor"),
   requireVendorCity,
+  requireVendorPermission("productManagement"),
   validateObjectIdParam("id"),
   getVendorProductById
 );
@@ -187,6 +195,7 @@ router.post(
   protect,
   authorize("vendor"),
   requireVendorCity,
+  requireVendorPermission("productManagement"),
   validateRequest(validateVendorProductCreate),
   createVendorProduct
 );
@@ -195,6 +204,7 @@ router.put(
   protect,
   authorize("vendor"),
   requireVendorCity,
+  requireVendorPermission("productManagement"),
   validateObjectIdParam("id"),
   validateRequest(validateVendorProductUpdate),
   updateVendorProduct
@@ -204,6 +214,7 @@ router.patch(
   protect,
   authorize("vendor"),
   requireVendorCity,
+  requireVendorPermission("productManagement"),
   validateObjectIdParam("id"),
   validateRequest(validateProductStatusToggle),
   toggleVendorProductStatus
@@ -213,6 +224,7 @@ router.delete(
   protect,
   authorize("vendor"),
   requireVendorCity,
+  requireVendorPermission("productManagement"),
   validateObjectIdParam("id"),
   deleteVendorProduct
 );
@@ -223,6 +235,7 @@ router.get(
   protect,
   authorize("vendor"),
   requireVendorCity,
+  requireVendorPermission("orderManagement"),
   getVendorOrders
 );
 router.get(
@@ -230,6 +243,7 @@ router.get(
   protect,
   authorize("vendor"),
   requireVendorCity,
+  requireVendorPermission("orderManagement"),
   validateObjectIdParam("id"),
   getVendorOrderById
 );
@@ -238,6 +252,7 @@ router.get(
   protect,
   authorize("vendor"),
   requireVendorCity,
+  requireVendorPermission("orderManagement"),
   validateObjectIdParam("id"),
   getVendorOrderInvoice
 );
@@ -246,6 +261,7 @@ router.patch(
   protect,
   authorize("vendor"),
   requireVendorCity,
+  requireVendorPermission("orderManagement"),
   validateObjectIdParam("id"),
   acceptVendorOrder
 );
@@ -254,6 +270,7 @@ router.patch(
   protect,
   authorize("vendor"),
   requireVendorCity,
+  requireVendorPermission("orderManagement"),
   validateObjectIdParam("id"),
   validateRequest(validateVendorOrderReject),
   rejectVendorOrder
@@ -263,6 +280,7 @@ router.patch(
   protect,
   authorize("vendor"),
   requireVendorCity,
+  requireVendorPermission("orderManagement"),
   validateObjectIdParam("id"),
   validateRequest(validateVendorOrderStatusUpdate),
   updateVendorOrderStatus
@@ -274,6 +292,7 @@ router.get(
   protect,
   authorize("vendor"),
   requireVendorCity,
+  requireVendorPermission("earnings"),
   getVendorEarnings
 );
 router.get(
@@ -281,6 +300,7 @@ router.get(
   protect,
   authorize("vendor"),
   requireVendorCity,
+  requireVendorPermission("earnings"),
   getVendorEarningsReport
 );
 
@@ -290,6 +310,7 @@ router.get(
   protect,
   authorize("vendor"),
   requireVendorCity,
+  requireVendorPermission("analytics"),
   getVendorAnalytics
 );
 
@@ -299,6 +320,7 @@ router.get(
   protect,
   authorize("vendor"),
   requireVendorCity,
+  requireVendorPermission("discountManagement"),
   getVendorOffers
 );
 router.put(
@@ -306,6 +328,7 @@ router.put(
   protect,
   authorize("vendor"),
   requireVendorCity,
+  requireVendorPermission("discountManagement"),
   validateObjectIdParam("productId"),
   validateRequest(validateVendorOffer),
   upsertVendorOffer
@@ -315,6 +338,7 @@ router.patch(
   protect,
   authorize("vendor"),
   requireVendorCity,
+  requireVendorPermission("discountManagement"),
   validateObjectIdParam("productId"),
   validateRequest(validateProductStatusToggle),
   toggleVendorOffer

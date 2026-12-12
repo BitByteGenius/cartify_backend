@@ -123,7 +123,11 @@ export const computeVendorFinanceSummary = ({
     const status = String(s.status || "paid").toLowerCase();
     if (status === "paid") {
       paidSettlement += amount;
-    } else if (status === "pending" || status === "processing") {
+    } else if (
+      status === "pending" ||
+      status === "approved" ||
+      status === "processing"
+    ) {
       processingSettlement += amount;
     }
 

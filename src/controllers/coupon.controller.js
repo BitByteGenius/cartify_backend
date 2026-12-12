@@ -1,36 +1,84 @@
+import mongoose from "mongoose";
 import Coupon from "../models/coupon.model.js";
+import CouponUsage from "../models/couponUsage.model.js";
 import { HTTP_STATUS } from "../constants/httpStatus.js";
 import ApiError from "../utils/apiError.js";
 import asyncHandler from "../utils/asyncHandler.js";
 import { sendSuccess } from "../utils/apiResponse.js";
+import { computeOfferDiscount } from "../services/adminCoupon.service.js";
 
 // GET /api/coupons/:code
 export const getCouponByCode = asyncHandler(async (req, res) => {
   const code = String(req.params.code || "").trim().toUpperCase();
   const coupon = await Coupon.findOne({ code });
 
-  if (!coupon) {
-    throw new ApiError(HTTP_STATUS.NOT_FOUND, "Coupon not found.");
-  }
-
-  if (!coupon.isActive) {
-    throw new ApiError(HTTP_STATUS.BAD_REQUEST, "Coupon is inactive.");
-  }
-
-  if (coupon.expiryDate <= new Date()) {
-    throw new ApiError(HTTP_STATUS.BAD_REQUEST, "Coupon has expired.");
-  }
+  const orderAmount = Number(req.query.amount || 0);
+  const cityId = req.query.cityId || null;
+  const discountAmount = computeOfferDiscount({
+    coupon,
+    orderAmount,
+    cityId,
+  });
 
   return sendSuccess(res, {
     statusCode: HTTP_STATUS.OK,
     message: "Coupon validated successfully.",
-    data: coupon,
+    data: {
+      ...coupon.toJSON(),
+      computedDiscount: discountAmount,
+    },
+  });
+});
+
+// POST /api/coupons/validate
+export const validateCouponOffer = asyncHandler(async (req, res) => {
+  const code = String(req.body.code || "").trim().toUpperCase();
+  const coupon = await Coupon.findOne({ code });
+
+  let customerUsageCount = 0;
+  if (req.user && coupon) {
+    customerUsageCount = await CouponUsage.countDocuments({
+      couponId: coupon._id,
+      userId: req.user._id,
+    });
+  }
+
+  const computedDiscount = computeOfferDiscount({
+    coupon,
+    orderAmount: Number(req.body.orderAmount || 0),
+    cityId: req.body.cityId || null,
+    categoryIds: Array.isArray(req.body.categoryIds) ? req.body.categoryIds : [],
+    productIds: Array.isArray(req.body.productIds) ? req.body.productIds : [],
+    customerUsageCount,
+  });
+
+  return sendSuccess(res, {
+    statusCode: HTTP_STATUS.OK,
+    message: "Coupon validated successfully.",
+    data: {
+      coupon: coupon.toJSON(),
+      computedDiscount,
+    },
   });
 });
 
 // GET /api/coupons
-export const getCoupons = asyncHandler(async (_req, res) => {
-  const coupons = await Coupon.find().sort({ createdAt: -1 });
+export const getCoupons = asyncHandler(async (req, res) => {
+  const now = new Date();
+  const filter = {
+    isActive: true,
+    expiryDate: { $gt: now },
+    $and: [{ $or: [{ startDate: null }, { startDate: { $lte: now } }] }],
+  };
+
+  if (req.query.cityId && mongoose.Types.ObjectId.isValid(String(req.query.cityId))) {
+    const cid = new mongoose.Types.ObjectId(String(req.query.cityId));
+    filter.$and.push({
+      $or: [{ scope: { $ne: "city" } }, { cityIds: cid }],
+    });
+  }
+
+  const coupons = await Coupon.find(filter).sort({ createdAt: -1 });
   return sendSuccess(res, {
     statusCode: HTTP_STATUS.OK,
     message: "Coupons fetched successfully.",

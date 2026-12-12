@@ -90,8 +90,18 @@ const userSchema = new mongoose.Schema(
     // -------------------------
     role: {
       type: String,
-      enum: ["user", "vendor", "admin"],
+      enum: ["user", "vendor", "admin", "rider"],
       default: "user",
+    },
+
+    // -------------------------
+    // Customer Selected City (Marketplace city-wise isolation)
+    // -------------------------
+    selectedCityId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "City",
+      default: null,
+      index: true,
     },
 
     // -------------------------
@@ -122,6 +132,7 @@ const userSchema = new mongoose.Schema(
             default: "percentage",
           },
           commissionValue: { type: Number, default: 10, min: 0 },
+          useCustomCommission: { type: Boolean, default: true },
           canFeatureProducts: { type: Boolean, default: true },
           canManageDiscounts: { type: Boolean, default: true },
           permissions: {
@@ -191,6 +202,30 @@ const userSchema = new mongoose.Schema(
         { _id: false }
       ),
       default: null,
+    },
+
+    riderProfile: {
+      type: new mongoose.Schema(
+        {
+          vehicleType: {
+            type: String,
+            enum: ["bike", "scooter", "bicycle", "van", "other"],
+            default: "bike",
+          },
+          vehicleNumber: { type: String, trim: true, default: "" },
+          licenseNumber: { type: String, trim: true, default: "" },
+          availabilityStatus: {
+            type: String,
+            enum: ["available", "on_delivery", "offline", "suspended"],
+            default: "offline",
+          },
+          isVerified: { type: Boolean, default: true },
+          rating: { type: Number, default: 5, min: 0, max: 5 },
+          notes: { type: String, trim: true, default: "" },
+        },
+        { _id: false }
+      ),
+      default: undefined,
     },
 
     // -------------------------
@@ -340,6 +375,9 @@ userSchema.methods.toSafeJSON = function () {
     isActive: this.isActive,
     isBlocked: Boolean(this.isBlocked),
     isEmailVerified: this.isEmailVerified,
+    selectedCityId: this.selectedCityId
+      ? String(this.selectedCityId._id || this.selectedCityId)
+      : null,
   };
 
   if (this.role === "admin") {
@@ -362,7 +400,12 @@ userSchema.methods.toSafeJSON = function () {
         };
   }
 
-  if (this.role === "vendor" || this.assignedCity || this.vendorProfile) {
+  if (
+    this.role === "vendor" ||
+    this.role === "rider" ||
+    this.assignedCity ||
+    this.vendorProfile
+  ) {
     safe.isActive = this.isActive;
     if (
       this.assignedCity &&
@@ -380,7 +423,21 @@ userSchema.methods.toSafeJSON = function () {
     } else {
       safe.assignedCity = this.assignedCity ? String(this.assignedCity) : null;
     }
-    safe.vendorProfile = this.vendorProfile || null;
+    if (this.role === "vendor" || this.vendorProfile) {
+      safe.vendorProfile = this.vendorProfile || null;
+    }
+  }
+
+  if (this.role === "rider" && this.riderProfile) {
+    safe.riderProfile = {
+      vehicleType: this.riderProfile.vehicleType || "bike",
+      vehicleNumber: this.riderProfile.vehicleNumber || "",
+      licenseNumber: this.riderProfile.licenseNumber || "",
+      availabilityStatus: this.riderProfile.availabilityStatus || "offline",
+      isVerified: Boolean(this.riderProfile.isVerified),
+      rating: Number(this.riderProfile.rating ?? 5),
+      notes: this.riderProfile.notes || "",
+    };
   }
 
   return safe;

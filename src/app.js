@@ -22,6 +22,8 @@ app.use((_req, res, next) => {
 app.use(
   cors({
     origin: env.corsOrigin,
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization"],
   })
 );
 

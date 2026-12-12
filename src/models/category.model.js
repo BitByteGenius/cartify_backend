@@ -7,6 +7,11 @@ const categorySchema = new mongoose.Schema(
       required: true,
       trim: true,
     },
+    description: {
+      type: String,
+      default: "",
+      trim: true,
+    },
     parentId: {
       type: String,
       default: null,
@@ -16,6 +21,25 @@ const categorySchema = new mongoose.Schema(
       type: String,
       required: true,
       trim: true,
+    },
+    icon: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+    displayOrder: {
+      type: Number,
+      default: 0,
+    },
+    visibility: {
+      type: String,
+      enum: ["all", "selected_cities"],
+      default: "all",
+    },
+    cityIds: {
+      type: [mongoose.Schema.Types.ObjectId],
+      ref: "City",
+      default: [],
     },
     isActive: {
       type: Boolean,

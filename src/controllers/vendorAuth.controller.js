@@ -1,3 +1,5 @@
+import crypto from "crypto";
+import AuthSession from "../models/authSession.model.js";
 import User from "../models/user.model.js";
 import "../models/city.model.js";
 import { HTTP_STATUS } from "../constants/httpStatus.js";
@@ -5,6 +7,7 @@ import ApiError from "../utils/apiError.js";
 import asyncHandler from "../utils/asyncHandler.js";
 import { sendSuccess } from "../utils/apiResponse.js";
 import generateToken from "../utils/generateToken.js";
+import { extractClientMeta } from "../services/audit.service.js";
 
 // POST /api/vendor/auth/login
 export const vendorLogin = asyncHandler(async (req, res) => {
@@ -40,6 +43,17 @@ export const vendorLogin = asyncHandler(async (req, res) => {
 
   const isPasswordCorrect = await user.comparePassword(password);
   if (!isPasswordCorrect) {
+    const { ipAddress, userAgent } = extractClientMeta(req);
+    await AuthSession.create({
+      userId: user._id,
+      role: "vendor",
+      jti: `failed-${crypto.randomUUID()}`,
+      status: "failed",
+      ipAddress,
+      userAgent,
+      deviceLabel: "Vendor App",
+      failureReason: "Invalid password",
+    }).catch(() => {});
     throw new ApiError(HTTP_STATUS.UNAUTHORIZED, "Invalid credentials");
   }
 
@@ -105,7 +119,21 @@ export const vendorLogin = asyncHandler(async (req, res) => {
     );
   }
 
-  const token = generateToken(user._id);
+  const jti = crypto.randomUUID();
+  const { ipAddress, userAgent } = extractClientMeta(req);
+  await AuthSession.create({
+    userId: user._id,
+    role: "vendor",
+    jti,
+    status: "active",
+    ipAddress,
+    userAgent,
+    deviceLabel: String(req.body?.deviceLabel || "Vendor App").trim(),
+    loginAt: new Date(),
+    lastSeenAt: new Date(),
+  }).catch(() => {});
+
+  const token = generateToken(user._id, { jti, role: "vendor" });
 
   return sendSuccess(res, {
     statusCode: HTTP_STATUS.OK,
@@ -129,7 +157,12 @@ export const getVendorSession = asyncHandler(async (req, res) => {
 });
 
 // POST /api/vendor/auth/logout
-export const vendorLogout = asyncHandler(async (_req, res) => {
+export const vendorLogout = asyncHandler(async (req, res) => {
+  if (req.session) {
+    req.session.status = "revoked";
+    req.session.revokedAt = new Date();
+    await req.session.save().catch(() => {});
+  }
   res.clearCookie("token");
   return sendSuccess(res, {
     statusCode: HTTP_STATUS.OK,

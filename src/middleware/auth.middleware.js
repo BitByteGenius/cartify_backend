@@ -223,3 +223,27 @@ export const requireVendorCity = (req, _res, next) => {
   req.cityId = city._id;
   return next();
 };
+
+export const requireVendorPermission = (permissionKey) => {
+  return (req, _res, next) => {
+    const vendor = req.vendor || req.user;
+    if (!vendor || vendor.role !== "vendor") {
+      return next(
+        new ApiError(
+          HTTP_STATUS.FORBIDDEN,
+          "Access denied. Vendor account required."
+        )
+      );
+    }
+    const perms = vendor.vendorProfile?.permissions;
+    if (perms && perms[permissionKey] === false) {
+      return next(
+        new ApiError(
+          HTTP_STATUS.FORBIDDEN,
+          `Module '${permissionKey}' is disabled for your vendor account by Super Admin.`
+        )
+      );
+    }
+    return next();
+  };
+};

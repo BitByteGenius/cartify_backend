@@ -2,14 +2,16 @@ import mongoose from "mongoose";
 import env, { validateEnv } from "./config/env.js";
 import connectDB from "./config/db.js";
 import app from "./app.js";
+import { ensureEnvSuperAdmin } from "./services/bootstrapAdmin.service.js";
 
 let server;
 
 const startServer = async () => {
   validateEnv();
   await connectDB();
+  await ensureEnvSuperAdmin();
 
-  server = app.listen(env.port, "0.0.0.0", () => {
+  server = app.listen(env.port, () => {
     console.log(
       `Cartify server running in ${env.nodeEnv} mode on port ${env.port}`
     );

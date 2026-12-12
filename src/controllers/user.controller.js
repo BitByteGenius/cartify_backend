@@ -1,4 +1,5 @@
 import { Readable } from "stream";
+import City from "../models/city.model.js";
 import User from "../models/user.model.js";
 import cloudinary from "../config/cloudinary.js";
 import { isCloudinaryConfigured } from "../config/env.js";
@@ -60,6 +61,33 @@ export const updateSingleField = asyncHandler(async (req, res) => {
     "Field updated successfully.",
     res
   );
+});
+
+// PATCH /api/users/city
+export const updateSelectedCity = asyncHandler(async (req, res) => {
+  const { cityId } = req.body;
+  const city = await City.findOne({ _id: cityId, isActive: true });
+  if (!city) {
+    throw new ApiError(
+      HTTP_STATUS.BAD_REQUEST,
+      "Selected city is unavailable or inactive."
+    );
+  }
+
+  const user = await User.findByIdAndUpdate(
+    req.user.id,
+    { selectedCityId: city._id },
+    { new: true }
+  );
+  if (!user) {
+    throw new ApiError(HTTP_STATUS.NOT_FOUND, "User not found.");
+  }
+
+  return sendSuccess(res, {
+    statusCode: HTTP_STATUS.OK,
+    message: `City set to ${city.name}.`,
+    data: user.toSafeJSON(),
+  });
 });
 
 // POST /api/users/profile/image

@@ -15,6 +15,13 @@ const env = {
   cloudinaryApiKey: process.env.CLOUDINARY_API_KEY || "",
   cloudinaryApiSecret: process.env.CLOUDINARY_API_SECRET || "",
   corsOrigin: process.env.CORS_ORIGIN || "*",
+  superAdminEmail: (process.env.SUPER_ADMIN_EMAIL || "").trim().toLowerCase(),
+  superAdminPassword: process.env.SUPER_ADMIN_PASSWORD || "",
+  superAdminFirstName: (process.env.SUPER_ADMIN_FIRST_NAME || "Super").trim(),
+  superAdminLastName: (process.env.SUPER_ADMIN_LAST_NAME || "Admin").trim(),
+  marketplaceName: (process.env.MARKETPLACE_NAME || "OjiKart").trim(),
+  supportEmail: (process.env.SUPPORT_EMAIL || "").trim(),
+  supportPhone: (process.env.SUPPORT_PHONE || "").trim(),
 };
 
 export const validateEnv = () => {

@@ -71,6 +71,13 @@ const productSchema = new mongoose.Schema(
       index: true,
     },
     isActive: { type: Boolean, default: true },
+    approvalStatus: {
+      type: String,
+      enum: ["approved", "pending", "rejected"],
+      default: "approved",
+      index: true,
+    },
+    rejectionReason: { type: String, trim: true, default: "" },
     unit: { type: String, trim: true, default: "piece" },
     lowStockThreshold: { type: Number, default: 10, min: 0 },
     discountConfig: {

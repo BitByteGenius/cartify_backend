@@ -10,6 +10,8 @@ import Order from "../models/order.model.js";
 import Notification from "../models/notification.model.js";
 import Settlement from "../models/settlement.model.js";
 import User from "../models/user.model.js";
+import env from "../config/env.js";
+import { ensureEnvSuperAdmin } from "../services/bootstrapAdmin.service.js";
 
 const sampleBanners = [
   {
@@ -463,26 +465,13 @@ const seedDatabase = async () => {
   }
   console.log("Seeded marketplace cities");
 
-  let superAdmin = await User.findOne({ role: "admin" });
-  if (!superAdmin) {
-    superAdmin = await User.create({
-      firstName: "Platform",
-      lastName: "Admin",
-      username: "super_admin",
-      email: "admin@cartify.com",
-      password: "Admin@123",
-      phoneNumber: "9800000001",
-      role: "admin",
-      isActive: true,
-      isEmailVerified: true,
-      adminProfile: {
-        adminRole: "super_admin",
-        permissions: ["*"],
-        assignedCityIds: [],
-        twoFactorEnabled: false,
-      },
-    });
-    console.log("Seeded Super Admin (admin@cartify.com / Admin@123)");
+  const superAdmin = await ensureEnvSuperAdmin();
+  if (superAdmin) {
+    console.log("Verified Super Admin account from environment variables.");
+  } else {
+    console.log(
+      "Skipping Super Admin seed: set SUPER_ADMIN_EMAIL and SUPER_ADMIN_PASSWORD in .env."
+    );
   }
 
   let demoVendor = await User.findOne({ role: "vendor" });
@@ -491,26 +480,31 @@ const seedDatabase = async () => {
     mumbai.vendorId = null;
     await mumbai.save();
   }
-  if (!demoVendor && mumbai) {
+  const seedVendorEmail = process.env.SEED_VENDOR_EMAIL || "";
+  const seedVendorPassword = process.env.SEED_VENDOR_PASSWORD || "";
+  if (!demoVendor && mumbai && seedVendorEmail && seedVendorPassword) {
     demoVendor = await User.create({
-      firstName: "Aarav",
-      lastName: "Sharma",
+      firstName: "Vendor",
+      lastName: "Hub",
       username: "vendor_mumbai",
-      email: "vendor@cartify.com",
-      password: "Vendor@123",
-      phoneNumber: "9876543210",
+      email: seedVendorEmail,
+      password: seedVendorPassword,
+      phoneNumber: "",
       role: "vendor",
       isActive: true,
       isEmailVerified: true,
       assignedCity: mumbai._id,
       vendorProfile: {
-        businessName: "FarmToBucket Mumbai Hub",
-        businessAddress: "Plot 14, APMC Market, Vashi, Navi Mumbai",
+        businessName: "Mumbai Organic Hub",
+        businessAddress: "Mumbai, Maharashtra",
         accountStatus: "active",
-        commissionRate: 10,
+        commissionRate: Number(process.env.DEFAULT_COMMISSION_RATE || 10),
+        commissionType: "percentage",
+        commissionValue: Number(process.env.DEFAULT_COMMISSION_RATE || 10),
+        useCustomCommission: true,
       },
     });
-    console.log("Seeded demo Mumbai vendor (vendor@cartify.com / Vendor@123)");
+    console.log("Seeded vendor from environment configuration.");
   }
 
   if (demoVendor && demoVendor.assignedCity) {
@@ -524,62 +518,54 @@ const seedDatabase = async () => {
     });
     if (vendorOrderCount === 0) {
       let customer = await User.findOne({ role: "user" });
-      if (!customer) {
+      const seedCustEmail = process.env.SEED_CUSTOMER_EMAIL || "";
+      const seedCustPassword = process.env.SEED_CUSTOMER_PASSWORD || "";
+      if (!customer && seedCustEmail && seedCustPassword) {
         customer = await User.create({
-          firstName: "Priya",
-          lastName: "Patel",
-          username: "priya_mumbai",
-          email: "customer@cartify.com",
-          password: "Customer@123",
-          phoneNumber: "9820012345",
+          firstName: "Sample",
+          lastName: "Customer",
+          username: "sample_customer",
+          email: seedCustEmail,
+          password: seedCustPassword,
+          phoneNumber: "",
           role: "user",
           isActive: true,
           isEmailVerified: true,
         });
       }
 
-      const now = Date.now();
-      const dayMs = 24 * 60 * 60 * 1000;
-      await Order.insertMany([
-        {
-          userId: customer._id,
-          vendorId: demoVendor._id,
-          cityId: demoVendor.assignedCity,
-          status: "delivered",
-          totalAmount: 1450,
-          paymentMethod: "UPI",
-          paymentStatus: "paid",
-          settlementStatus: "pending",
-          orderDate: new Date(now - 2 * dayMs),
-          deliveryDate: new Date(now - 1 * dayMs),
-          items: { cartId: "seed-1", items: [] },
-        },
-        {
-          userId: customer._id,
-          vendorId: demoVendor._id,
-          cityId: demoVendor.assignedCity,
-          status: "processing",
-          totalAmount: 680,
-          paymentMethod: "Card",
-          paymentStatus: "paid",
-          settlementStatus: "pending",
-          orderDate: new Date(now),
-          items: { cartId: "seed-2", items: [] },
-        },
-        {
-          userId: customer._id,
-          vendorId: demoVendor._id,
-          cityId: demoVendor.assignedCity,
-          status: "new",
-          totalAmount: 520,
-          paymentMethod: "Cash on Delivery",
-          paymentStatus: "pending",
-          settlementStatus: "pending",
-          orderDate: new Date(now),
-          items: { cartId: "seed-3", items: [] },
-        },
-      ]);
-      console.log("Seeded demo vendor orders");
+      if (customer) {
+        const now = Date.now();
+        const dayMs = 24 * 60 * 60 * 1000;
+        await Order.insertMany([
+          {
+            userId: customer._id,
+            vendorId: demoVendor._id,
+            cityId: demoVendor.assignedCity,
+            status: "delivered",
+            totalAmount: 1450,
+            paymentMethod: "UPI",
+            paymentStatus: "paid",
+            settlementStatus: "pending",
+            orderDate: new Date(now - 2 * dayMs),
+            deliveryDate: new Date(now - 1 * dayMs),
+            items: { cartId: "seed-1", items: [] },
+          },
+          {
+            userId: customer._id,
+            vendorId: demoVendor._id,
+            cityId: demoVendor.assignedCity,
+            status: "processing",
+            totalAmount: 680,
+            paymentMethod: "Card",
+            paymentStatus: "paid",
+            settlementStatus: "pending",
+            orderDate: new Date(now),
+            items: { cartId: "seed-2", items: [] },
+          },
+        ]);
+        console.log("Seeded sample vendor orders");
+      }
     }
 
     const settlementCount = await Settlement.countDocuments({
@@ -587,17 +573,16 @@ const seedDatabase = async () => {
     });
     if (settlementCount === 0) {
       await Settlement.create({
-        settlementNumber: "SET-2026-0001",
+        settlementNumber: "SET-SEED-0001",
         vendorId: demoVendor._id,
         cityId: demoVendor.assignedCity,
         amount: 2450,
         status: "paid",
         paymentMethod: "NEFT Bank Transfer",
-        referenceId: "UTR9843120987",
+        referenceId: "SEED-REF-001",
         settlementDate: new Date(Date.now() - 5 * 24 * 60 * 60 * 1000),
-        notes: "Weekly automated payout",
+        notes: "Seeded payout",
       });
-      console.log("Seeded demo vendor settlement");
     }
 
     const notificationCount = await Notification.countDocuments({
@@ -608,29 +593,12 @@ const seedDatabase = async () => {
         {
           vendorId: demoVendor._id,
           cityId: demoVendor.assignedCity,
-          type: "new_order",
-          title: "New Order Received",
-          message: "A customer placed an order for ₹520 in Mumbai.",
-          isRead: false,
-        },
-        {
-          vendorId: demoVendor._id,
-          cityId: demoVendor.assignedCity,
-          type: "settlement_update",
-          title: "Settlement Paid",
-          message: "Settlement SET-2026-0001 for ₹2,450 was transferred via NEFT.",
-          isRead: true,
-        },
-        {
-          vendorId: demoVendor._id,
-          cityId: demoVendor.assignedCity,
           type: "admin_announcement",
-          title: "Welcome to Cartify Vendor",
-          message: "Your Mumbai hub is active. Keep stock thresholds updated to avoid overselling.",
+          title: `Welcome to ${env.marketplaceName}`,
+          message: "Your city hub is active.",
           isRead: false,
         },
       ]);
-      console.log("Seeded demo vendor notifications");
     }
   }
 

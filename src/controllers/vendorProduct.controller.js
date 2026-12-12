@@ -4,7 +4,7 @@ import path from "path";
 import { Readable } from "stream";
 import Product from "../models/product.model.js";
 import cloudinary from "../config/cloudinary.js";
-import { isCloudinaryConfigured } from "../config/env.js";
+import env, { isCloudinaryConfigured } from "../config/env.js";
 import { HTTP_STATUS } from "../constants/httpStatus.js";
 import ApiError from "../utils/apiError.js";
 import asyncHandler from "../utils/asyncHandler.js";
@@ -17,7 +17,13 @@ const MIME_TO_EXT = {
   "image/webp": ".webp",
 };
 
-const normalizeVendorProductFields = (body = {}, vendor = null) => {
+const slugifyBrandId = (name) =>
+  String(name || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "") || "brand";
+
+export const normalizeVendorProductFields = (body = {}, vendor = null) => {
   const mapped = {};
 
   const assign = (target, keys, transform) => {
@@ -50,10 +56,100 @@ const normalizeVendorProductFields = (body = {}, vendor = null) => {
   assign("Description", ["Description", "description"], (v) =>
     String(v).trim()
   );
-  assign("ProductType", ["ProductType", "productType"], (v) => String(v).trim());
+  assign("ProductType", ["ProductType", "productType"], (v) => {
+    const raw = String(v).trim();
+    if (raw === "variable" || raw === "ProductType.variable") {
+      return "ProductType.variable";
+    }
+    return "ProductType.single";
+  });
   assign("unit", ["unit", "Unit"], (v) => String(v).trim() || "piece");
   assign("isActive", ["isActive"], Boolean);
   assign("lowStockThreshold", ["lowStockThreshold"], (v) => Number(v));
+
+  const rawBrand = body.Brand ?? body.brand;
+  if (rawBrand !== undefined) {
+    if (rawBrand && typeof rawBrand === "object") {
+      const brandName = String(rawBrand.Name ?? rawBrand.name ?? "").trim();
+      if (brandName) {
+        mapped.Brand = {
+          Id:
+            String(rawBrand.Id ?? rawBrand.id ?? "").trim() ||
+            slugifyBrandId(brandName),
+          Name: brandName,
+          Images: String(rawBrand.Images ?? rawBrand.image ?? "").trim(),
+          ProductCount: Number(rawBrand.ProductCount ?? rawBrand.productsCount ?? 0),
+          IsFeatured: Boolean(rawBrand.IsFeatured ?? rawBrand.isFeatured),
+        };
+      }
+    } else if (rawBrand === null) {
+      mapped.Brand = null;
+    }
+  }
+
+  const rawAttrs = body.ProductAttributes ?? body.productAttributes;
+  if (rawAttrs !== undefined && Array.isArray(rawAttrs)) {
+    mapped.ProductAttributes = rawAttrs
+      .map((attr) => {
+        const name = String(attr?.Name ?? attr?.name ?? "").trim();
+        const rawVals = attr?.Values ?? attr?.values ?? [];
+        const values = Array.isArray(rawVals)
+          ? rawVals.map((v) => String(v).trim()).filter(Boolean)
+          : [];
+        return { Name: name, Values: values };
+      })
+      .filter((attr) => attr.Name && attr.Values.length > 0);
+  }
+
+  const rawVars = body.ProductVariations ?? body.productVariations;
+  if (rawVars !== undefined && Array.isArray(rawVars)) {
+    mapped.ProductVariations = rawVars.map((variant, idx) => {
+      const price = Number(variant?.Price ?? variant?.price ?? 0);
+      const rawSale = Number(variant?.SalePrice ?? variant?.salePrice ?? 0);
+      const salePrice = rawSale > 0 && rawSale < price ? rawSale : 0;
+      const rawMap = variant?.AttributeValues ?? variant?.attributeValues ?? {};
+      const attributeValues = {};
+      if (rawMap && typeof rawMap === "object") {
+        for (const [k, val] of Object.entries(rawMap)) {
+          const cleanKey = String(k).trim();
+          const cleanVal = String(val ?? "").trim();
+          if (cleanKey && cleanVal) {
+            attributeValues[cleanKey] = cleanVal;
+          }
+        }
+      }
+      return {
+        Id:
+          String(variant?.Id ?? variant?.id ?? "").trim() ||
+          `var-${idx + 1}`,
+        SKU: String(variant?.SKU ?? variant?.sku ?? "").trim(),
+        Image: String(variant?.Image ?? variant?.image ?? "").trim(),
+        Description: String(
+          variant?.Description ?? variant?.description ?? ""
+        ).trim(),
+        Price: price,
+        SalePrice: salePrice,
+        Stock: Math.max(0, Math.trunc(Number(variant?.Stock ?? variant?.stock ?? 0))),
+        AttributeValues: attributeValues,
+      };
+    });
+  }
+
+  if (
+    mapped.ProductType === "ProductType.variable" &&
+    Array.isArray(mapped.ProductVariations) &&
+    mapped.ProductVariations.length > 0
+  ) {
+    mapped.Stock = mapped.ProductVariations.reduce(
+      (sum, v) => sum + Number(v.Stock || 0),
+      0
+    );
+    if (!mapped.Price || mapped.Price <= 0) {
+      mapped.Price = Math.min(
+        ...mapped.ProductVariations.map((v) => Number(v.Price || 0))
+      );
+    }
+  }
 
   if (mapped.Images && mapped.Images.length > 0 && !mapped.Thumbnail) {
     mapped.Thumbnail = mapped.Images[0];
@@ -67,7 +163,7 @@ const normalizeVendorProductFields = (body = {}, vendor = null) => {
     mapped.Images = [mapped.Thumbnail, ...mapped.Images];
   }
 
-  if (vendor && body.Brand === undefined && body.brand === undefined) {
+  if (vendor && mapped.Brand === undefined) {
     const bizName =
       vendor.vendorProfile?.businessName?.trim() ||
       `${vendor.firstName} ${vendor.lastName}`.trim();
@@ -96,6 +192,11 @@ export const getVendorProducts = asyncHandler(async (req, res) => {
   }
   if (req.query.subcategoryId) {
     filter.SubcategoryId = String(req.query.subcategoryId).trim();
+  }
+  if (req.query.productType === "variable") {
+    filter.ProductType = { $in: ["variable", "ProductType.variable"] };
+  } else if (req.query.productType === "single") {
+    filter.ProductType = { $in: ["single", "ProductType.single"] };
   }
   if (req.query.status === "active") {
     filter.isActive = { $ne: false };
@@ -346,11 +447,14 @@ export const uploadVendorProductImages = asyncHandler(async (req, res) => {
   } else {
     const uploadDir = path.resolve("uploads", "products");
     await fs.mkdir(uploadDir, { recursive: true });
+    const base = process.env.BASE_URL
+      ? env.baseUrl.replace(/\/$/, "")
+      : `${req.protocol}://${req.get("host")}`;
     for (const file of files) {
       const ext = MIME_TO_EXT[file.mimetype] || ".jpg";
       const fileName = `${crypto.randomUUID()}${ext}`;
       await fs.writeFile(path.join(uploadDir, fileName), file.buffer);
-      urls.push(`${req.protocol}://${req.get("host")}/uploads/products/${fileName}`);
+      urls.push(`${base}/uploads/products/${fileName}`);
     }
   }
 

@@ -4,7 +4,7 @@ import path from "path";
 import { Readable } from "stream";
 import User from "../models/user.model.js";
 import cloudinary from "../config/cloudinary.js";
-import { isCloudinaryConfigured } from "../config/env.js";
+import env, { isCloudinaryConfigured } from "../config/env.js";
 import { HTTP_STATUS } from "../constants/httpStatus.js";
 import ApiError from "../utils/apiError.js";
 import asyncHandler from "../utils/asyncHandler.js";
@@ -176,7 +176,10 @@ export const uploadVendorBusinessLogo = asyncHandler(async (req, res) => {
     const ext = MIME_TO_EXT[req.file.mimetype] || ".jpg";
     const fileName = `${crypto.randomUUID()}${ext}`;
     await fs.writeFile(path.join(uploadDir, fileName), req.file.buffer);
-    logoUrl = `${req.protocol}://${req.get("host")}/uploads/logos/${fileName}`;
+    const base = process.env.BASE_URL
+      ? env.baseUrl.replace(/\/$/, "")
+      : `${req.protocol}://${req.get("host")}`;
+    logoUrl = `${base}/uploads/logos/${fileName}`;
   }
 
   if (!user.vendorProfile) user.vendorProfile = {};

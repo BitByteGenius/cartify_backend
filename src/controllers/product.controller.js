@@ -34,26 +34,40 @@ const normalizeProductPayload = (body = {}) => {
   return mapped;
 };
 
-// GET /api/products
-export const getProducts = asyncHandler(async (req, res) => {
-  const filter = {};
+export const buildPublicProductFilter = (query = {}) => {
+  const filter = { isActive: { $ne: false } };
+  const andConditions = [];
 
-  if (req.query.featured !== undefined) {
-    filter.IsFeatured = req.query.featured === "true";
+  if (query.featured !== undefined) {
+    filter.IsFeatured = query.featured === "true" || query.featured === true;
   }
-  if (req.query.categoryId) {
-    filter.CategoryId = req.query.categoryId;
+  if (query.categoryId) {
+    const catId = String(query.categoryId).trim();
+    andConditions.push({
+      $or: [{ CategoryId: catId }, { SubcategoryId: catId }],
+    });
   }
-  if (req.query.brandId) {
-    filter["Brand.Id"] = req.query.brandId;
+  if (query.brandId) {
+    filter["Brand.Id"] = query.brandId;
   }
-  if (req.query.onSale === "true") {
+  if (query.onSale === "true" || query.onSale === true) {
     filter.SalePrice = { $gt: 0 };
   }
-  if (req.query.search) {
-    const regex = new RegExp(String(req.query.search).trim(), "i");
-    filter.$or = [{ Title: regex }, { Description: regex }, { "Brand.Name": regex }];
+  if (query.search) {
+    const regex = new RegExp(String(query.search).trim(), "i");
+    andConditions.push({
+      $or: [{ Title: regex }, { Description: regex }, { "Brand.Name": regex }],
+    });
   }
+  if (andConditions.length > 0) {
+    filter.$and = andConditions;
+  }
+  return filter;
+};
+
+// GET /api/products
+export const getProducts = asyncHandler(async (req, res) => {
+  const filter = buildPublicProductFilter(req.query);
 
   const page = Math.max(Number(req.query.page) || 1, 1);
   const limit = Math.min(Math.max(Number(req.query.limit) || 20, 1), 100);
@@ -87,7 +101,12 @@ export const getProducts = asyncHandler(async (req, res) => {
 // GET /api/products/brands & /api/brands
 export const getBrands = asyncHandler(async (_req, res) => {
   const brands = await Product.aggregate([
-    { $match: { "Brand.Name": { $exists: true, $ne: "" } } },
+    {
+      $match: {
+        isActive: { $ne: false },
+        "Brand.Name": { $exists: true, $ne: "" },
+      },
+    },
     {
       $group: {
         _id: { $ifNull: ["$Brand.Id", "$Brand.Name"] },

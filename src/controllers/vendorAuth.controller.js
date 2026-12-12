@@ -15,14 +15,20 @@ export const vendorLogin = asyncHandler(async (req, res) => {
 
   const isEmail = rawIdentifier.includes("@");
   const normalizedPhone = rawIdentifier.replace(/\s+/g, "");
+  const digitsOnly = rawIdentifier.replace(/\D/g, "");
+  const phoneCandidates = Array.from(
+    new Set(
+      [
+        rawIdentifier,
+        normalizedPhone,
+        digitsOnly,
+        digitsOnly.length > 10 ? digitsOnly.slice(-10) : null,
+      ].filter(Boolean)
+    )
+  );
   const query = isEmail
     ? { email: rawIdentifier.toLowerCase() }
-    : {
-        $or: [
-          { phoneNumber: rawIdentifier },
-          { phoneNumber: normalizedPhone },
-        ],
-      };
+    : { phoneNumber: { $in: phoneCandidates } };
 
   const user = await User.findOne(query)
     .select("+password")
@@ -44,10 +50,12 @@ export const vendorLogin = asyncHandler(async (req, res) => {
     );
   }
 
-  if (!user.isActive) {
+  if (!user.isActive || user.isBlocked) {
     throw new ApiError(
       HTTP_STATUS.FORBIDDEN,
-      "Your vendor account has been deactivated."
+      user.isBlocked
+        ? "Your vendor account has been blocked by Super Admin."
+        : "Your vendor account has been deactivated."
     );
   }
 

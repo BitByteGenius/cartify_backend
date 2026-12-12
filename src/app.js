@@ -8,6 +8,7 @@ import { errorHandler, notFound } from "./middleware/error.middleware.js";
 
 const app = express();
 
+app.set("trust proxy", 1);
 app.disable("x-powered-by");
 
 // Basic security headers without external dependencies

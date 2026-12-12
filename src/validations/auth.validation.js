@@ -86,3 +86,31 @@ export const validateResetPassword = (req) => {
 
   return errors;
 };
+
+export const validateAdminChangePassword = (req) => {
+  const body = req.body || {};
+  const errors = [];
+
+  if (!isNonEmptyString(body.currentPassword)) {
+    errors.push("Current password is required");
+  }
+  if (typeof body.newPassword !== "string" || body.newPassword.length < 6) {
+    errors.push("New password must be at least 6 characters");
+  }
+
+  return errors;
+};
+
+export const validateAdminTwoFactorVerify = (req) => {
+  const body = req.body || {};
+  const errors = [];
+
+  if (!isNonEmptyString(body.challengeToken)) {
+    errors.push("Challenge token is required");
+  }
+  if (!isNonEmptyString(body.code) || String(body.code).trim().length < 4) {
+    errors.push("Valid verification code is required");
+  }
+
+  return errors;
+};

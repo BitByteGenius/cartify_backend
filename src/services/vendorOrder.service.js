@@ -82,16 +82,38 @@ export const restoreOrderStockIfNeeded = async ({
   const movements = [];
   for (const item of lineItems) {
     const rawId = String(item?.productId || "").trim();
+    const variationId = String(item?.variationId || "").trim();
     const qty = Number(item?.quantity || 0);
     if (!rawId || !mongoose.Types.ObjectId.isValid(rawId) || qty <= 0) {
       continue;
     }
 
-    const updated = await Product.findOneAndUpdate(
-      { _id: rawId, vendorId: order.vendorId, cityId: order.cityId },
-      { $inc: { Stock: qty } },
-      { new: true }
-    );
+    let updated = null;
+    if (variationId) {
+      updated = await Product.findOneAndUpdate(
+        {
+          _id: rawId,
+          vendorId: order.vendorId,
+          cityId: order.cityId,
+          "ProductVariations.Id": variationId,
+        },
+        {
+          $inc: {
+            Stock: qty,
+            "ProductVariations.$.Stock": qty,
+          },
+        },
+        { new: true }
+      );
+    }
+
+    if (!updated) {
+      updated = await Product.findOneAndUpdate(
+        { _id: rawId, vendorId: order.vendorId, cityId: order.cityId },
+        { $inc: { Stock: qty } },
+        { new: true }
+      );
+    }
 
     if (!updated) continue;
 

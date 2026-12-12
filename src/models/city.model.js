@@ -28,7 +28,35 @@ const citySchema = new mongoose.Schema(
       type: Boolean,
       default: true,
     },
-    // Enforces single-vendor-per-city assignment controlled by Super Admin
+    pinCodes: {
+      type: [String],
+      default: [],
+    },
+    launchDate: {
+      type: Date,
+      default: Date.now,
+    },
+    description: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+    commissionOverride: {
+      type: new mongoose.Schema(
+        {
+          enabled: { type: Boolean, default: false },
+          commissionType: {
+            type: String,
+            enum: ["percentage", "fixed"],
+            default: "percentage",
+          },
+          commissionValue: { type: Number, default: 10, min: 0 },
+        },
+        { _id: false }
+      ),
+      default: null,
+    },
+    // Optional legacy reference; multiple vendors per city are queried via User.assignedCity
     vendorId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
@@ -50,13 +78,7 @@ const citySchema = new mongoose.Schema(
   }
 );
 
-citySchema.index(
-  { vendorId: 1 },
-  {
-    unique: true,
-    partialFilterExpression: { vendorId: { $type: "objectId" } },
-  }
-);
+citySchema.index({ isActive: 1, name: 1 });
 
 const City = mongoose.model("City", citySchema);
 

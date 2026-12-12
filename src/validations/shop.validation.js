@@ -143,6 +143,33 @@ const validateVendorProductPayload = (req, { partial = false } = {}) => {
     }
   }
 
+  const variations = body.ProductVariations ?? body.productVariations;
+  if (variations !== undefined) {
+    if (!Array.isArray(variations)) {
+      errors.push("ProductVariations must be an array");
+    } else {
+      variations.forEach((v, idx) => {
+        const vPrice = Number(v?.Price ?? v?.price);
+        const vSale = v?.SalePrice ?? v?.salePrice;
+        const vStock = Number(v?.Stock ?? v?.stock ?? 0);
+        if (Number.isNaN(vPrice) || vPrice < 0) {
+          errors.push(`Variation #${idx + 1} requires a valid MRP`);
+        }
+        if (vSale !== undefined) {
+          const saleNum = Number(vSale);
+          if (Number.isNaN(saleNum) || saleNum < 0) {
+            errors.push(`Variation #${idx + 1} selling price cannot be negative`);
+          } else if (!Number.isNaN(vPrice) && saleNum > vPrice) {
+            errors.push(`Variation #${idx + 1} selling price cannot exceed MRP`);
+          }
+        }
+        if (Number.isNaN(vStock) || vStock < 0 || !Number.isInteger(vStock)) {
+          errors.push(`Variation #${idx + 1} stock must be a non-negative integer`);
+        }
+      });
+    }
+  }
+
   return errors;
 };
 

@@ -81,6 +81,7 @@ export const reserveAndDeductOrderStock = async ({
     }
     normalizedItems.push({
       productId: rawId,
+      variationId: String(item?.variationId || "").trim(),
       title: String(item?.title || ""),
       quantity: qty,
     });
@@ -97,7 +98,7 @@ export const reserveAndDeductOrderStock = async ({
   try {
     for (const item of normalizedItems) {
       const existing = await Product.findById(item.productId).select(
-        "Title SKU Stock vendorId cityId isActive"
+        "Title SKU Stock ProductVariations vendorId cityId isActive"
       );
       if (!existing) {
         continue;
@@ -109,11 +110,36 @@ export const reserveAndDeductOrderStock = async ({
         );
       }
 
-      const updated = await Product.findOneAndUpdate(
-        { _id: item.productId, Stock: { $gte: item.quantity } },
-        { $inc: { Stock: -item.quantity } },
-        { new: true }
-      );
+      const hasMatchingVariation =
+        item.variationId &&
+        Array.isArray(existing.ProductVariations) &&
+        existing.ProductVariations.some((v) => v.Id === item.variationId);
+
+      const updated = hasMatchingVariation
+        ? await Product.findOneAndUpdate(
+            {
+              _id: item.productId,
+              Stock: { $gte: item.quantity },
+              ProductVariations: {
+                $elemMatch: {
+                  Id: item.variationId,
+                  Stock: { $gte: item.quantity },
+                },
+              },
+            },
+            {
+              $inc: {
+                Stock: -item.quantity,
+                "ProductVariations.$.Stock": -item.quantity,
+              },
+            },
+            { new: true }
+          )
+        : await Product.findOneAndUpdate(
+            { _id: item.productId, Stock: { $gte: item.quantity } },
+            { $inc: { Stock: -item.quantity } },
+            { new: true }
+          );
 
       if (!updated) {
         throw new ApiError(
@@ -132,6 +158,7 @@ export const reserveAndDeductOrderStock = async ({
 
       deducted.push({
         productId: updated._id,
+        variationId: hasMatchingVariation ? item.variationId : "",
         vendorId: updated.vendorId,
         cityId: updated.cityId,
         productTitle: updated.Title,
@@ -152,9 +179,24 @@ export const reserveAndDeductOrderStock = async ({
 
 export const rollbackReservedStock = async (deducted = []) => {
   for (const entry of deducted) {
-    await Product.findByIdAndUpdate(entry.productId, {
-      $inc: { Stock: entry.quantity },
-    });
+    if (entry.variationId) {
+      await Product.findOneAndUpdate(
+        {
+          _id: entry.productId,
+          "ProductVariations.Id": entry.variationId,
+        },
+        {
+          $inc: {
+            Stock: entry.quantity,
+            "ProductVariations.$.Stock": entry.quantity,
+          },
+        }
+      );
+    } else {
+      await Product.findByIdAndUpdate(entry.productId, {
+        $inc: { Stock: entry.quantity },
+      });
+    }
   }
 };
 

@@ -140,5 +140,15 @@ test("requireVendorCity rejects non-vendor, unassigned city, inactive city, susp
       assert.equal(req.cityId, "c1");
       assert.equal(req.vendor._id, "v1");
     }),
+    invoke({
+      _id: "v2",
+      role: "vendor",
+      vendorProfile: { accountStatus: "active" },
+      assignedCity: { _id: "c1", isActive: true, vendorId: null },
+    }).then(({ err, req }) => {
+      assert.equal(err, undefined);
+      assert.equal(req.cityId, "c1");
+      assert.equal(req.vendor._id, "v2");
+    }),
   ]);
 });

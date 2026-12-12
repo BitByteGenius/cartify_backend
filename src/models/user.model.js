@@ -116,8 +116,60 @@ const userSchema = new mongoose.Schema(
             default: "active",
           },
           commissionRate: { type: Number, default: 10, min: 0, max: 100 },
+          commissionType: {
+            type: String,
+            enum: ["percentage", "fixed"],
+            default: "percentage",
+          },
+          commissionValue: { type: Number, default: 10, min: 0 },
           canFeatureProducts: { type: Boolean, default: true },
           canManageDiscounts: { type: Boolean, default: true },
+          permissions: {
+            type: new mongoose.Schema(
+              {
+                productManagement: { type: Boolean, default: true },
+                inventoryManagement: { type: Boolean, default: true },
+                orderManagement: { type: Boolean, default: true },
+                discountManagement: { type: Boolean, default: true },
+                analytics: { type: Boolean, default: true },
+                earnings: { type: Boolean, default: true },
+              },
+              { _id: false }
+            ),
+            default: () => ({
+              productManagement: true,
+              inventoryManagement: true,
+              orderManagement: true,
+              discountManagement: true,
+              analytics: true,
+              earnings: true,
+            }),
+          },
+          documents: {
+            type: [
+              new mongoose.Schema(
+                {
+                  name: { type: String, trim: true, default: "" },
+                  url: { type: String, trim: true, default: "" },
+                },
+                { _id: false }
+              ),
+            ],
+            default: [],
+          },
+          bankDetails: {
+            type: new mongoose.Schema(
+              {
+                accountHolderName: { type: String, trim: true, default: "" },
+                accountNumber: { type: String, trim: true, default: "" },
+                ifscCode: { type: String, trim: true, default: "" },
+                bankName: { type: String, trim: true, default: "" },
+                upiId: { type: String, trim: true, default: "" },
+              },
+              { _id: false }
+            ),
+            default: null,
+          },
           notificationPreferences: {
             type: new mongoose.Schema(
               {
@@ -142,12 +194,67 @@ const userSchema = new mongoose.Schema(
     },
 
     // -------------------------
+    // Admin Role & RBAC Profile (Super Admin managed)
+    // -------------------------
+    adminProfile: {
+      type: new mongoose.Schema(
+        {
+          adminRole: {
+            type: String,
+            enum: [
+              "super_admin",
+              "city_admin",
+              "operations_manager",
+              "finance_manager",
+              "support_manager",
+            ],
+            default: "super_admin",
+          },
+          permissions: {
+            type: [String],
+            default: [],
+          },
+          assignedCityIds: {
+            type: [mongoose.Schema.Types.ObjectId],
+            ref: "City",
+            default: [],
+          },
+          twoFactorEnabled: {
+            type: Boolean,
+            default: false,
+          },
+          twoFactorCodeHash: {
+            type: String,
+            select: false,
+            default: "",
+          },
+          twoFactorCodeExpires: {
+            type: Date,
+            select: false,
+            default: null,
+          },
+          lastLoginAt: {
+            type: Date,
+            default: null,
+          },
+        },
+        { _id: false }
+      ),
+      default: null,
+    },
+
+    // -------------------------
     // Account Status
-    // Allows Admin to Disable User
+    // Allows Admin to Disable or Block User
     // -------------------------
     isActive: {
       type: Boolean,
       default: true,
+    },
+
+    isBlocked: {
+      type: Boolean,
+      default: false,
     },
 
     // ======================================================
@@ -217,16 +324,7 @@ userSchema.methods.comparePassword = async function (enteredPassword) {
   return bcrypt.compare(enteredPassword, this.password);
 };
 
-userSchema.index(
-  { assignedCity: 1 },
-  {
-    unique: true,
-    partialFilterExpression: {
-      role: "vendor",
-      assignedCity: { $type: "objectId" },
-    },
-  }
-);
+userSchema.index({ role: 1, assignedCity: 1 });
 
 userSchema.methods.toSafeJSON = function () {
   const safe = {
@@ -239,8 +337,30 @@ userSchema.methods.toSafeJSON = function () {
     profilePicture: this.profilePicture,
     addresses: this.addresses,
     role: this.role,
+    isActive: this.isActive,
+    isBlocked: Boolean(this.isBlocked),
     isEmailVerified: this.isEmailVerified,
   };
+
+  if (this.role === "admin") {
+    safe.adminProfile = this.adminProfile
+      ? {
+          adminRole: this.adminProfile.adminRole || "super_admin",
+          permissions: this.adminProfile.permissions || [],
+          assignedCityIds: (this.adminProfile.assignedCityIds || []).map((id) =>
+            String(id)
+          ),
+          twoFactorEnabled: Boolean(this.adminProfile.twoFactorEnabled),
+          lastLoginAt: this.adminProfile.lastLoginAt || null,
+        }
+      : {
+          adminRole: "super_admin",
+          permissions: ["*"],
+          assignedCityIds: [],
+          twoFactorEnabled: false,
+          lastLoginAt: null,
+        };
+  }
 
   if (this.role === "vendor" || this.assignedCity || this.vendorProfile) {
     safe.isActive = this.isActive;

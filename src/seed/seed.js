@@ -398,6 +398,19 @@ const seedDatabase = async () => {
   validateEnv();
   await connectDB();
 
+  // Drop legacy single-vendor unique indexes so multiple vendors can share a city
+  for (const [model, indexName] of [
+    [User, "assignedCity_1"],
+    [City, "vendorId_1"],
+  ]) {
+    try {
+      await model.collection.dropIndex(indexName);
+      console.log(`Dropped legacy unique index ${indexName}`);
+    } catch {
+      // Index may not exist
+    }
+  }
+
   const forceReseed = process.argv.includes("--force");
   if (forceReseed) {
     await Promise.all([
@@ -415,8 +428,21 @@ const seedDatabase = async () => {
     await Category.insertMany(sampleCategories);
     console.log("Seeded grocery categories");
   }
+  const allCats = await Category.find().lean();
+  const catByName = new Map(allCats.map((c) => [c.name, String(c._id)]));
+  const slugToCategoryId = {
+    cat_fruits_veg: catByName.get("Fruits & Veg") || "cat_fruits_veg",
+    cat_dairy_eggs: catByName.get("Dairy & Eggs") || "cat_dairy_eggs",
+    cat_bakery: catByName.get("Bakery & Bread") || "cat_bakery",
+    cat_pantry: catByName.get("Pantry Staples") || "cat_pantry",
+    cat_beverages: catByName.get("Beverages") || "cat_beverages",
+  };
   if ((await Product.countDocuments()) === 0) {
-    await Product.insertMany(sampleProducts);
+    const resolvedProducts = sampleProducts.map((p) => ({
+      ...p,
+      CategoryId: slugToCategoryId[p.CategoryId] || p.CategoryId,
+    }));
+    await Product.insertMany(resolvedProducts);
     console.log("Seeded grocery products");
   }
   for (const coupon of sampleCoupons) {
@@ -437,9 +463,35 @@ const seedDatabase = async () => {
   }
   console.log("Seeded marketplace cities");
 
+  let superAdmin = await User.findOne({ role: "admin" });
+  if (!superAdmin) {
+    superAdmin = await User.create({
+      firstName: "Platform",
+      lastName: "Admin",
+      username: "super_admin",
+      email: "admin@cartify.com",
+      password: "Admin@123",
+      phoneNumber: "9800000001",
+      role: "admin",
+      isActive: true,
+      isEmailVerified: true,
+      adminProfile: {
+        adminRole: "super_admin",
+        permissions: ["*"],
+        assignedCityIds: [],
+        twoFactorEnabled: false,
+      },
+    });
+    console.log("Seeded Super Admin (admin@cartify.com / Admin@123)");
+  }
+
   let demoVendor = await User.findOne({ role: "vendor" });
   const mumbai = await City.findOne({ name: "Mumbai" });
-  if (!demoVendor && mumbai && !mumbai.vendorId) {
+  if (mumbai && mumbai.vendorId) {
+    mumbai.vendorId = null;
+    await mumbai.save();
+  }
+  if (!demoVendor && mumbai) {
     demoVendor = await User.create({
       firstName: "Aarav",
       lastName: "Sharma",
@@ -458,8 +510,6 @@ const seedDatabase = async () => {
         commissionRate: 10,
       },
     });
-    mumbai.vendorId = demoVendor._id;
-    await mumbai.save();
     console.log("Seeded demo Mumbai vendor (vendor@cartify.com / Vendor@123)");
   }
 

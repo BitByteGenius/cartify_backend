@@ -229,9 +229,10 @@ export const forgotPassword = asyncHandler(async (req, res) => {
       subject: "Reset your Cartify password",
       html: `
         <h2>Password Reset</h2>
-        <p>Click below to reset your password.</p>
+        <p>Click below to reset your password or use the reset token in the Cartify app.</p>
+        <p>Reset Token: <strong>${rawToken}</strong></p>
         <a href="${resetUrl}">Reset Password</a>
-        <p>This link expires in 10 minutes.</p>
+        <p>This link and token expire in 10 minutes.</p>
       `,
     });
   }

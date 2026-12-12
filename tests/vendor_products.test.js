@@ -11,6 +11,13 @@ const {
   validateVendorProductUpdate,
   validateProductStatusToggle,
 } = await import("../src/validations/shop.validation.js");
+const { normalizeVendorProductFields } = await import(
+  "../src/controllers/vendorProduct.controller.js"
+);
+const { buildPublicProductFilter } = await import(
+  "../src/controllers/product.controller.js"
+);
+const { default: Product } = await import("../src/models/product.model.js");
 
 let server;
 let baseUrl;
@@ -97,4 +104,124 @@ test("validateProductStatusToggle enforces boolean isActive", () => {
     validateProductStatusToggle({ body: { isActive: false } }),
     []
   );
+});
+
+test("normalizeVendorProductFields preserves Brand, ProductType.variable, ProductAttributes, and ProductVariations", () => {
+  const normalized = normalizeVendorProductFields({
+    Title: "Organic Honeycrisp Apples",
+    Price: 220,
+    SalePrice: 179,
+    Stock: 0,
+    Thumbnail: "https://example.com/apple.jpg",
+    ProductType: "ProductType.variable",
+    Brand: {
+      Name: "FarmToBucket Fresh",
+      Images: "https://example.com/brand.jpg",
+      IsFeatured: true,
+    },
+    ProductAttributes: [
+      { Name: "Pack Size", Values: ["500g", "1kg"] },
+    ],
+    ProductVariations: [
+      {
+        Id: "v-500g",
+        SKU: "APP-500",
+        Price: 120,
+        SalePrice: 99,
+        Stock: 15,
+        AttributeValues: { "Pack Size": "500g" },
+      },
+      {
+        Id: "v-1kg",
+        SKU: "APP-1K",
+        Price: 220,
+        SalePrice: 179,
+        Stock: 20,
+        AttributeValues: { "Pack Size": "1kg" },
+      },
+    ],
+  });
+
+  assert.equal(normalized.ProductType, "ProductType.variable");
+  assert.equal(normalized.Brand.Name, "FarmToBucket Fresh");
+  assert.equal(normalized.Brand.Id, "farmtobucketfresh");
+  assert.equal(normalized.ProductAttributes.length, 1);
+  assert.equal(normalized.ProductVariations.length, 2);
+  assert.equal(normalized.Stock, 35);
+});
+
+test("validateVendorProductCreate validates variation selling price against MRP", () => {
+  const errors = validateVendorProductCreate({
+    body: {
+      Title: "Organic Apples",
+      Price: 200,
+      Stock: 10,
+      Thumbnail: "https://example.com/apple.jpg",
+      ProductVariations: [
+        { Price: 120, SalePrice: 150, Stock: 5 },
+      ],
+    },
+  });
+  assert.ok(errors.some((e) => /Variation #1 selling price cannot exceed MRP/i.test(e)));
+});
+
+test("Vendor product payload passes Mongoose schema and matches Customer App public filter", async () => {
+  const normalized = normalizeVendorProductFields({
+    Title: "Vendor Fresh Strawberries",
+    SKU: "STR-001",
+    Price: 240,
+    SalePrice: 199,
+    Stock: 10,
+    Thumbnail: "https://example.com/berry.jpg",
+    Images: ["https://example.com/berry.jpg"],
+    CategoryId: "cat-101",
+    SubcategoryId: "sub-202",
+    IsFeatured: true,
+    isActive: true,
+    ProductType: "ProductType.variable",
+    Brand: { Name: "BerryFarm", IsFeatured: true },
+    ProductAttributes: [{ Name: "Pack Size", Values: ["250g", "500g"] }],
+    ProductVariations: [
+      {
+        Id: "v-250",
+        SKU: "STR-250",
+        Price: 130,
+        SalePrice: 110,
+        Stock: 6,
+        AttributeValues: { "Pack Size": "250g" },
+      },
+      {
+        Id: "v-500",
+        SKU: "STR-500",
+        Price: 240,
+        SalePrice: 199,
+        Stock: 8,
+        AttributeValues: { "Pack Size": "500g" },
+      },
+    ],
+  });
+
+  const doc = new Product({
+    ...normalized,
+    vendorId: "507f1f77bcf86cd799439011",
+    cityId: "507f1f77bcf86cd799439012",
+  });
+  await doc.validate();
+
+  const json = doc.toJSON();
+  assert.equal(json.Title, "Vendor Fresh Strawberries");
+  assert.equal(json.Stock, 14);
+  assert.equal(json.ProductType, "ProductType.variable");
+  assert.equal(json.Brand.Name, "BerryFarm");
+  assert.equal(json.ProductVariations.length, 2);
+
+  const filter = buildPublicProductFilter({
+    categoryId: "sub-202",
+    search: "Strawberries",
+  });
+  assert.deepEqual(filter.isActive, { $ne: false });
+  assert.equal(filter.$and.length, 2);
+  assert.deepEqual(filter.$and[0], {
+    $or: [{ CategoryId: "sub-202" }, { SubcategoryId: "sub-202" }],
+  });
 });

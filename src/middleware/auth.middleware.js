@@ -1,9 +1,40 @@
 import jwt from "jsonwebtoken";
 import User from "../models/user.model.js";
+import AuthSession from "../models/authSession.model.js";
 import env from "../config/env.js";
 import ApiError from "../utils/apiError.js";
 import asyncHandler from "../utils/asyncHandler.js";
 import { HTTP_STATUS } from "../constants/httpStatus.js";
+import { hasAdminPermission } from "../constants/permissions.js";
+
+const rateBuckets = new Map();
+
+export const createRateLimiter = ({
+  windowMs = 15 * 60 * 1000,
+  maxRequests = 30,
+} = {}) => {
+  return (req, _res, next) => {
+    if (env.nodeEnv === "test") return next();
+    const key = `${req.ip || "unknown"}:${req.baseUrl}:${req.path}`;
+    const now = Date.now();
+    const entry = rateBuckets.get(key);
+    if (!entry || now > entry.resetAt) {
+      rateBuckets.set(key, { count: 1, resetAt: now + windowMs });
+      return next();
+    }
+    entry.count += 1;
+    if (entry.count > maxRequests) {
+      return next(
+        new ApiError(
+          429,
+          "Too many requests. Please wait a moment and try again.",
+          "RATE_LIMITED"
+        )
+      );
+    }
+    return next();
+  };
+};
 
 export const protect = asyncHandler(async (req, res, next) => {
   let token;
@@ -28,6 +59,19 @@ export const protect = asyncHandler(async (req, res, next) => {
     throw new ApiError(HTTP_STATUS.UNAUTHORIZED, "Invalid or expired token");
   }
 
+  if (decoded.jti) {
+    const session = await AuthSession.findOne({ jti: decoded.jti });
+    if (!session || session.status !== "active") {
+      throw new ApiError(
+        HTTP_STATUS.UNAUTHORIZED,
+        "Session has been revoked or expired"
+      );
+    }
+    req.session = session;
+    session.lastSeenAt = new Date();
+    session.save().catch(() => {});
+  }
+
   const user = await User.findById(decoded.id).populate(
     "assignedCity",
     "name state country code isActive vendorId"
@@ -41,7 +85,12 @@ export const protect = asyncHandler(async (req, res, next) => {
     throw new ApiError(HTTP_STATUS.FORBIDDEN, "Account is deactivated");
   }
 
+  if (user.isBlocked) {
+    throw new ApiError(HTTP_STATUS.FORBIDDEN, "Account is blocked");
+  }
+
   req.user = user;
+  req.authTokenClaims = decoded;
   next();
 });
 
@@ -57,6 +106,61 @@ export const authorize = (...roles) => {
     }
     return next();
   };
+};
+
+export const authorizeAdmin = (req, _res, next) => {
+  if (!req.user || req.user.role !== "admin") {
+    return next(
+      new ApiError(
+        HTTP_STATUS.FORBIDDEN,
+        "Access denied. Administrator account required."
+      )
+    );
+  }
+  return next();
+};
+
+export const requirePermission = (permission) => {
+  return (req, _res, next) => {
+    if (!req.user || req.user.role !== "admin") {
+      return next(
+        new ApiError(
+          HTTP_STATUS.FORBIDDEN,
+          "Access denied. Administrator account required."
+        )
+      );
+    }
+    if (!hasAdminPermission(req.user, permission)) {
+      return next(
+        new ApiError(
+          HTTP_STATUS.FORBIDDEN,
+          `Missing required permission: ${permission}`
+        )
+      );
+    }
+    return next();
+  };
+};
+
+export const requireSuperAdmin = (req, _res, next) => {
+  if (!req.user || req.user.role !== "admin") {
+    return next(
+      new ApiError(
+        HTTP_STATUS.FORBIDDEN,
+        "Access denied. Administrator account required."
+      )
+    );
+  }
+  const adminRole = req.user.adminProfile?.adminRole || "super_admin";
+  if (adminRole !== "super_admin") {
+    return next(
+      new ApiError(
+        HTTP_STATUS.FORBIDDEN,
+        "Only Super Admin can perform this action."
+      )
+    );
+  }
+  return next();
 };
 
 export const requireVendorCity = (req, _res, next) => {
